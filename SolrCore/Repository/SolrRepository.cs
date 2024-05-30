@@ -31,7 +31,7 @@ namespace SolrCore.Repository
 
         public async Task<bool> AddAsync(T item, bool commit = true)
         {
-            _entitySetter.Set<TKey>(new EntityTransaction { Entity = item, State = TransactionState.Add });
+            _entitySetter.Set(new EntityTransaction { Entity = item, State = TransactionState.Add });
 
             if (_useOverwriteProtection && item is ISolrId<TKey> solrIdItem)
             {
@@ -43,7 +43,7 @@ namespace SolrCore.Repository
 
         public async Task<bool> AddRangeAsync(IEnumerable<T> items, bool commit = true)
         {
-            _entitySetter.SetRange<TKey>(items.Select(entity =>
+            _entitySetter.SetRange(items.Select(entity =>
                 new EntityTransaction
                 {
                     Entity = entity,
@@ -65,7 +65,7 @@ namespace SolrCore.Repository
         
         public async Task<bool> UpdateAsync<TUpdate>(TUpdate item, bool commit = true) where TUpdate : class
         {
-            _entitySetter.Set<TKey>(new EntityTransaction { Entity = item, State = TransactionState.Update });
+            _entitySetter.Set(new EntityTransaction { Entity = item, State = TransactionState.Update });
             return await _solrConnection.PostAsync(_serializer.Serialize(new[] { item }), _coreName, commit);
         }
 
@@ -76,7 +76,7 @@ namespace SolrCore.Repository
         
         public async Task<bool> UpdateRangeAsync<TUpdate>(IEnumerable<TUpdate> items, bool commit = true) where TUpdate : class        
         {
-            _entitySetter.SetRange<TKey>(items.Select(entity =>
+            _entitySetter.SetRange(items.Select(entity =>
                 new EntityTransaction
                 {
                     Entity = entity,
@@ -112,7 +112,7 @@ namespace SolrCore.Repository
                 var responseContent = await _solrConnection.GetAsync(rendered, _coreName);
                 var response = _serializer.Deserialize<SolrResponse<TDelete>>(responseContent);
             
-                _entitySetter.SetRange<TKey>(response.Response.Docs.Select(entity =>
+                _entitySetter.SetRange(response.Response.Docs.Select(entity =>
                     new EntityTransaction
                     {
                         Entity = entity,
@@ -135,7 +135,7 @@ namespace SolrCore.Repository
                     Id = id
                 };
 
-                _entitySetter.Set<TKey>(new EntityTransaction { Entity = delete, State = TransactionState.Delete });
+                _entitySetter.Set(new EntityTransaction { Entity = delete, State = TransactionState.Delete });
                 return await _solrConnection.PostAsync(_serializer.Serialize(new[] { delete }), _coreName, commit);
             }
 
@@ -155,7 +155,7 @@ namespace SolrCore.Repository
                 var responseContent = await _solrConnection.GetAsync(rendered, _coreName);
                 var response = _serializer.Deserialize<SolrResponse<TDelete>>(responseContent);
 
-                _entitySetter.SetRange<TKey>(response.Response.Docs.Select(entity =>
+                _entitySetter.SetRange(response.Response.Docs.Select(entity =>
                     new EntityTransaction
                     {
                         Entity = entity,

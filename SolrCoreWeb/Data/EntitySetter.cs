@@ -13,10 +13,10 @@ namespace SolrCoreWeb.Data
             _accessor = accessor;
         }
 
-        public void Set<TKey>(EntityTransaction entityTransaction) where TKey : IEquatable<TKey>
+        public void Set(EntityTransaction entityTransaction)
         {
-            var id = GetCurrentUsersId<TKey>();
-            if (entityTransaction.Entity is IOnAdd<TKey> or IOnUpdate<TKey> or IOnDelete<TKey>)
+            var id = GetCurrentUsersId();
+            if (entityTransaction.Entity is IOnAdd<string> or IOnUpdate<string> or IOnDelete<string>)
             {
                 entityTransaction.SetDefaults(id);
             }
@@ -27,13 +27,13 @@ namespace SolrCoreWeb.Data
             }
         }
 
-        public void SetRange<TKey>(IEnumerable<EntityTransaction> entities) where TKey : IEquatable<TKey>
+        public void SetRange(IEnumerable<EntityTransaction> entities)
         {
-            var id = GetCurrentUsersId<TKey>();
+            var id = GetCurrentUsersId();
             var defaultDataSetters = GetDefaultDataSetters(id);
             foreach (var entityTransaction in entities)
             {
-                if (entityTransaction.Entity is IOnAdd<TKey> or IOnUpdate<TKey> or IOnDelete<TKey>)
+                if (entityTransaction.Entity is IOnAdd<string> or IOnUpdate<string> or IOnDelete<string>)
                 {
                     entityTransaction.SetDefaults(id);
                 }
@@ -44,15 +44,15 @@ namespace SolrCoreWeb.Data
             }
         }
 
-        private static IDefaultEntitySetter[] GetDefaultDataSetters<TKey>(TKey? id) where TKey : IEquatable<TKey>
+        private static IDefaultEntitySetter[] GetDefaultDataSetters(string id)
         {
             var defaultDataSetters = new IDefaultEntitySetter[]
             {
                 new SoftDeleteSetter(),
                 new CreateDateSetter(),
-                new CreatedUserIdSetter<TKey>(id),
+                new CreatedUserIdSetter<string>(id),
                 new LastUpdateDateSetter(),
-                new LastUpdatedUserIdSetter<TKey>(id),
+                new LastUpdatedUserIdSetter<string>(id),
                 new NormalizeNameSetter()
             };
             return defaultDataSetters;
@@ -66,16 +66,9 @@ namespace SolrCoreWeb.Data
             }
         }
 
-        private TKey? GetCurrentUsersId<TKey>() where TKey : IEquatable<TKey>
+        private string? GetCurrentUsersId()
         {
-            var userId = _accessor?.HttpContext?.User?.Claims.FirstOrDefault(x => x.Type == ClaimTypes.NameIdentifier)?.Value;
-            TKey id = default;
-            if (!string.IsNullOrEmpty(userId))
-            {
-                id = (TKey)Convert.ChangeType(userId, typeof(TKey));
-            }
-
-            return id;
+            return _accessor?.HttpContext?.User?.Claims.FirstOrDefault(x => x.Type == ClaimTypes.NameIdentifier)?.Value;
         }
     }
 }

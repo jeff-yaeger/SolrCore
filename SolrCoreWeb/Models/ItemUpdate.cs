@@ -28,17 +28,17 @@ namespace SolrCoreWeb.Models
         [SolrFieldName("id")]
         public string Id { get; set; }
 
-        public void OnDelete(string id, params object[] objects)
+        public void OnDelete(string userId, params object[] objects)
         {
-            OnUpdate(id, objects);
+            OnUpdate(userId, objects);
             Active = new Set(false);
         }
 
-        public void OnUpdate(string id, params object[] objects)
+        public void OnUpdate(string userId, params object[] objects)
         {
-            if (!string.IsNullOrEmpty(id))
+            if (!string.IsNullOrEmpty(userId))
             {
-                LastUpdatedUserId = new Set(id);
+                LastUpdatedUserId = new Set(userId);
             }
 
             LastUpdatedDate = new Set(DateTime.UtcNow);
