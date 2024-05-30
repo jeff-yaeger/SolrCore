@@ -22,6 +22,10 @@ see:https://www.nuget.org/packages/EbaSoft.SolrCore
 
 Changes:
 
+v7.0.0 -
+
+Upgraded package versions. Synced with .NET version.
+
 v1.0.11 -
 
 Changed extension methods now return the service collection so they can be chained together.

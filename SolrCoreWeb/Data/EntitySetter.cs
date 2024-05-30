@@ -27,6 +27,11 @@ namespace SolrCoreWeb.Data
             }
         }
 
+        public async Task SetAsync(EntityTransaction entityTransaction)
+        {
+            await Task.Run(() => Set(entityTransaction));
+        }
+
         public void SetRange(IEnumerable<EntityTransaction> entities)
         {
             var id = GetCurrentUsersId();
@@ -42,6 +47,11 @@ namespace SolrCoreWeb.Data
                     SetDefaults(entityTransaction, defaultDataSetters);
                 }
             }
+        }
+
+        public async Task SetRangeAsync(IEnumerable<EntityTransaction> entities)
+        {
+            await Task.Run(() => SetRange(entities));
         }
 
         private static IDefaultEntitySetter[] GetDefaultDataSetters(string id)
