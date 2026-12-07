@@ -37,6 +37,28 @@ Delete types implement ISolrDocument<TKey> instead of IEntity<TKey>. ISolrId<TKe
 
 Every repository method takes an optional CancellationToken.
 
+Failed requests throw SolrException with the status code, the request path and Solr's own error message. Add, update and delete methods return Task instead of Task<bool>, and queries no longer return an empty result when Solr fails.
+
+The bool commit parameter is replaced by SolrCommit: None, Soft, Hard or Within(TimeSpan). The default is Within(1 second). It used to be a hard commit on every write.
+
+Overwrite protection is off by default. Pass useOverwriteProtection: true to AddSolrCore if you rely on it to generate ids.
+
+Values in ByField and ByRange are escaped, so user input can no longer change the query. Use the new Raw query for wildcards or your own Solr syntax. Range bounds are quoted, a null or "*" bound is open, and ByRange accepts numbers and dates as well as strings.
+
+Numbers and dates in queries are formatted the same way on every machine. A German machine used to send 5.5 as 5,5.
+
+Queries are sent to Solr as a form POST, so long queries and special characters work. GetAsync takes a QueryBuilder.
+
+GetAsync<TResult> now translates field names for every result type.
+
+Deleting by id uses Solr's delete by id, which also removes the document's nested children.
+
+DocResponse.NumFound is a long.
+
+Requests are logged at Debug through ILogger.
+
+Tested against Solr 9.11 and 10.1.
+
 Renamed SortEnum to SortDirection and QOperatorEnum to QueryOperator.
 
 Fixed range updates losing values set by the entity setter when given a deferred sequence such as items.Select(...).

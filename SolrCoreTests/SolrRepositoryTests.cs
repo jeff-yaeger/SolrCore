@@ -2,9 +2,11 @@ namespace SolrCoreTests
 {
     using Fakes;
     using Models;
+    using SolrCore;
     using SolrCore.Interceptors;
     using SolrCore.Models;
     using SolrCore.Query;
+    using SolrCore.QueryBuilder;
     using SolrCore.Repository;
     using SolrCore.Serializer;
 
@@ -94,13 +96,13 @@ namespace SolrCoreTests
         }
 
         [Test]
-        public async Task DeleteAsync_WhenTypeIsNotSoftDelete_SendsDeleteQuery()
+        public async Task DeleteAsync_WhenTypeIsNotSoftDelete_SendsDeleteById()
         {
             var repository = CreateRepository<PlainItem>();
 
             await repository.DeleteAsync<PlainItem>("800eb4bc-b196-45f1-af36-78dcbb4cc388");
 
-            Assert.That(_connection.Posted.Single(), Is.EqualTo("{\"delete\":{\"query\":\"id:\\\"800eb4bc-b196-45f1-af36-78dcbb4cc388\\\"\"}}"));
+            Assert.That(_connection.Posted.Single(), Is.EqualTo("{\"delete\":[\"800eb4bc-b196-45f1-af36-78dcbb4cc388\"]}"));
         }
 
         [Test]
@@ -113,7 +115,7 @@ namespace SolrCoreTests
 
             Assert.Multiple(() =>
             {
-                Assert.That(_connection.Queried.Single(), Does.StartWith("?fl=id&q=name_s:name&"));
+                Assert.That(_connection.Queried.Single(), Does.Contain(new KeyValuePair<string, string>("q", "name_s:name")));
                 Assert.That(_connection.Posted.Single(), Is.EqualTo("[{\"id\":\"1\",\"active_b\":{\"set\":false}},{\"id\":\"2\",\"active_b\":{\"set\":false}}]"));
             });
         }
@@ -126,6 +128,46 @@ namespace SolrCoreTests
             await repository.DeleteAllAsync<PlainItem>();
 
             Assert.That(_connection.Posted.Single(), Is.EqualTo("{\"delete\":{\"query\":\"*:*\"}}"));
+        }
+
+        [Test]
+        public async Task AddAsync_WhenNoCommitIsGiven_CommitsWithinOneSecond()
+        {
+            var repository = CreateRepository<PlainItem>();
+
+            await repository.AddAsync(new PlainItem { Id = "1" });
+
+            Assert.That(_connection.Commits.Single().ToQueryString(), Is.EqualTo("?commitWithin=1000"));
+        }
+
+        [Test]
+        public async Task AddAsync_WhenCommitIsGiven_UsesIt()
+        {
+            var repository = CreateRepository<PlainItem>();
+
+            await repository.AddAsync(new PlainItem { Id = "1" }, SolrCommit.Soft);
+
+            Assert.That(_connection.Commits.Single(), Is.SameAs(SolrCommit.Soft));
+        }
+
+        [Test]
+        public async Task AddRangeAsync_WhenThereAreNoItems_SendsNothing()
+        {
+            var repository = CreateRepository<PlainItem>();
+
+            await repository.AddRangeAsync(Array.Empty<PlainItem>());
+
+            Assert.That(_connection.Posted, Is.Empty);
+        }
+
+        [Test]
+        public async Task GetAsync_WhenResultTypeIsNotTheEntity_StillTranslatesFieldNames()
+        {
+            var repository = CreateRepository<PlainItem>();
+
+            await repository.GetAsync<IdResponse<string>>(new QueryBuilder(new Q(new ByField(nameof(PlainItem.Name), "name"))));
+
+            Assert.That(_connection.Queried.Single(), Does.Contain(new KeyValuePair<string, string>("q", "name_s:name")));
         }
 
         private SolrRepository<string, TEntity> CreateRepository<TEntity>(ISolrWriteInterceptor? interceptor = null) where TEntity : class
