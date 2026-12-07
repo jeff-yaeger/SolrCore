@@ -9,7 +9,7 @@ var solrBaseAddress = builder.Configuration["Solr:BaseAddress"] ?? "http://local
 builder.Services.AddHttpClient("SolrCore", httpClient => { httpClient.BaseAddress = new Uri(solrBaseAddress); });
 
 builder.Services.AddHttpContextAccessor()
-    .AddSolrCore<string, Item>("test")
+    .AddSolrCore<string, Item>("test", useOverwriteProtection: true)
     .AddSolrCore<string, OtherItem>("other_test", false)
     .AddSolr()
     .AddSolrEntityDefaults<EntitySetter>();

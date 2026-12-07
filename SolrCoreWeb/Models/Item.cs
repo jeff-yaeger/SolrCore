@@ -11,7 +11,7 @@ namespace SolrCoreWeb.Models
         }
 
         [SolrFieldName("description_s")]
-        public string Description { get; set; }
+        public string? Description { get; set; }
 
         [SolrFieldName("type_i")]
         public int? Type { get; set; }
