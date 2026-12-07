@@ -5,14 +5,15 @@ using SolrCoreWeb.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 
-var solrBaseAddress = builder.Configuration["Solr:BaseAddress"] ?? "http://localhost:8983/";
-builder.Services.AddHttpClient("SolrCore", httpClient => { httpClient.BaseAddress = new Uri(solrBaseAddress); });
-
-builder.Services.AddHttpContextAccessor()
-    .AddSolrCore<string, Item>("test", useOverwriteProtection: true)
-    .AddSolrCore<string, OtherItem>("other_test", false)
-    .AddSolr()
-    .AddSolrEntityDefaults<EntitySetter>();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSolrCore(options => builder.Configuration.GetSection("Solr").Bind(options))
+    .AddSolrRepository<string, Item>(options =>
+    {
+        options.CoreName = "test";
+        options.UseOverwriteProtection = true;
+    })
+    .AddSolrRepository<string, OtherItem>("other_test")
+    .AddEntityDefaults<EntitySetter>();
 
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
