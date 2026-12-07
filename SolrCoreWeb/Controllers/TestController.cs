@@ -81,33 +81,33 @@ namespace SolrCoreWeb.Controllers
         }
 
         [HttpPost]
-        public async Task<bool> Post(Item item)
+        public async Task<IActionResult> Post(Item item)
         {
-            var response = await _solrRepository.AddAsync(item);
-            return response;
+            await _solrRepository.AddAsync(item);
+            return NoContent();
         }
 
         [HttpPost("Range")]
-        public async Task<bool> PostRange(IEnumerable<Item> items)
+        public async Task<IActionResult> PostRange(IEnumerable<Item> items)
         {
-            var response = await _solrRepository.AddRangeAsync(items);
-            return response;
+            await _solrRepository.AddRangeAsync(items);
+            return NoContent();
         }
 
         [HttpPut]
-        public async Task<bool> Put(Item item)
+        public async Task<IActionResult> Put(Item item)
         {
             var update = Map(item);
-            var response = await _solrRepository.UpdateAsync(update);
-            return response;
+            await _solrRepository.UpdateAsync(update);
+            return NoContent();
         }
 
         [HttpPut("Range")]
-        public async Task<bool> PutRange(IEnumerable<Item> items)
+        public async Task<IActionResult> PutRange(IEnumerable<Item> items)
         {
             var updates = items.Select(Map);
-            var response = await _solrRepository.UpdateRangeAsync(updates);
-            return response;
+            await _solrRepository.UpdateRangeAsync(updates);
+            return NoContent();
         }
 
         private static ItemUpdate Map(Item item)
@@ -122,10 +122,10 @@ namespace SolrCoreWeb.Controllers
         }
 
         [HttpDelete("{id}")]
-        public async Task<bool> Delete(string id)
+        public async Task<IActionResult> Delete(string id)
         {
-            var response = await _solrRepository.DeleteAsync<ItemUpdate>(id);
-            return response;
+            await _solrRepository.DeleteAsync<ItemUpdate>(id);
+            return NoContent();
         }
     }
 }

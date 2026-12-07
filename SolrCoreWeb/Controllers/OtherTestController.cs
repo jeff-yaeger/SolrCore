@@ -20,33 +20,33 @@ namespace SolrCoreWeb.Controllers
         }
 
         [HttpPost]
-        public async Task<bool> Post(OtherItem item)
+        public async Task<IActionResult> Post(OtherItem item)
         {
-            var response = await _solrRepository.AddAsync(item);
-            return response;
+            await _solrRepository.AddAsync(item);
+            return NoContent();
         }
 
         [HttpPost("Range")]
-        public async Task<bool> PostRange(IEnumerable<OtherItem> items)
+        public async Task<IActionResult> PostRange(IEnumerable<OtherItem> items)
         {
-            var response = await _solrRepository.AddRangeAsync(items);
-            return response;
+            await _solrRepository.AddRangeAsync(items);
+            return NoContent();
         }
 
         [HttpPut]
-        public async Task<bool> Put(OtherItem item)
+        public async Task<IActionResult> Put(OtherItem item)
         {
             var update = Map(item);
-            var response = await _solrRepository.UpdateAsync(update);
-            return response;
+            await _solrRepository.UpdateAsync(update);
+            return NoContent();
         }
 
         [HttpPut("Range")]
-        public async Task<bool> PutRange(IEnumerable<OtherItem> items)
+        public async Task<IActionResult> PutRange(IEnumerable<OtherItem> items)
         {
             var updates = items.Select(Map);
-            var response = await _solrRepository.UpdateRangeAsync(updates);
-            return response;
+            await _solrRepository.UpdateRangeAsync(updates);
+            return NoContent();
         }
 
         private static ItemUpdate Map(OtherItem item)
@@ -61,10 +61,10 @@ namespace SolrCoreWeb.Controllers
         }
 
         [HttpDelete("{id}")]
-        public async Task<bool> Delete(string id)
+        public async Task<IActionResult> Delete(string id)
         {
-            var response = await _solrRepository.DeleteAsync<ItemUpdate>(id);
-            return response;
+            await _solrRepository.DeleteAsync<ItemUpdate>(id);
+            return NoContent();
         }
     }
 }
