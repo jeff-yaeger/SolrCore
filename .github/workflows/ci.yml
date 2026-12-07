@@ -8,6 +8,12 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        solr: ['9', '10']
+    env:
+      SOLR_VERSION: ${{ matrix.solr }}
+      SOLRCORE_REQUIRE_SOLR: 'true'
     steps:
       - uses: actions/checkout@v5
 
@@ -17,8 +23,15 @@ jobs:
             10.0.x
             11.0.x
 
+      - name: Start Solr ${{ matrix.solr }}
+        run: docker compose up -d
+
       - run: dotnet restore
 
       - run: dotnet build --no-restore --configuration Release
 
       - run: dotnet test --no-build --configuration Release
+
+      - name: Show Solr logs
+        if: failure()
+        run: docker compose logs solr
