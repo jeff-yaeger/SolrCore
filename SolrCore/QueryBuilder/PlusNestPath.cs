@@ -4,10 +4,10 @@ namespace SolrCore.QueryBuilder
 
     public class PlusNestPath : Query
     {
-        private readonly Path _path;
+        private readonly NestPath _path;
         private readonly IQuery[] _queries;
 
-        public PlusNestPath(Path path, params IQuery[] queries)
+        public PlusNestPath(NestPath path, params IQuery[] queries)
         {
             _path = path;
             _queries = queries;

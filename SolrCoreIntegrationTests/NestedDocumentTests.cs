@@ -24,9 +24,9 @@ namespace SolrCoreIntegrationTests
 
             var query = new QueryBuilder(
                 new Q(new ParentWhich(
-                    minusNestPath: new MinusNestPath(new Path()),
+                    minusNestPath: new MinusNestPath(new NestPath()),
                     plusNestPath: new PlusNestPath(
-                        new Path(Product.Translations[nameof(Product.Parts)]),
+                        new NestPath(Product.Translations[nameof(Product.Parts)]),
                         new ByRange<Part>(nameof(Part.Price), 15, 100)))),
                 new FQ(new ByField(nameof(Product.Tag), _tag)));
 

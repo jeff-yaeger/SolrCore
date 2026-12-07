@@ -84,8 +84,8 @@ namespace SolrCoreTests
                 new Q(
                     new ParentWhich(
                         new ByField("Name", "Popsicles"),
-                        new MinusNestPath(new Path("path", "to", "child")),
-                        new PlusNestPath(new Path("different", "path", "to", "child"), new ByField("Price", "99.0"))
+                        new MinusNestPath(new NestPath("path", "to", "child")),
+                        new PlusNestPath(new NestPath("different", "path", "to", "child"), new ByField("Price", "99.0"))
                     ))
             );
 
@@ -104,8 +104,8 @@ namespace SolrCoreTests
             var queryBuilder = new QueryBuilder(
                 new Q(
                     new ParentWhich(
-                        minusNestPath: new MinusNestPath(new Path()),
-                        plusNestPath: new PlusNestPath(new Path("path"), new ByField("Price", "98.0"))
+                        minusNestPath: new MinusNestPath(new NestPath()),
+                        plusNestPath: new PlusNestPath(new NestPath("path"), new ByField("Price", "98.0"))
                     ))
             );
 
@@ -125,8 +125,8 @@ namespace SolrCoreTests
                 new Q(
                     new ChildOf(
                         new ByField("Name", "Popsicles"),
-                        new MinusNestPath(new Path("path", "to", "child")),
-                        new PlusNestPath(new Path("different", "path", "to", "child"), new ByField("Price", "1.01"))
+                        new MinusNestPath(new NestPath("path", "to", "child")),
+                        new PlusNestPath(new NestPath("different", "path", "to", "child"), new ByField("Price", "1.01"))
                     ))
             );
 
