@@ -1,11 +1,9 @@
 namespace SolrCoreWeb.Models
 {
     using EntityModels;
-    using Newtonsoft.Json;
     using SolrCore.Models;
 
-    [JsonObject(ItemNullValueHandling = NullValueHandling.Ignore)]
-    public class ItemUpdate : SolrEntity<ItemUpdate>, IEntity<string>, IOnDelete<string>, IOnUpdate<string>
+    public class ItemUpdate : SolrEntity<ItemUpdate>, ISolrDocument<string>, ISolrDeleteAsUpdate, IOnDelete<string>, IOnUpdate<string>
     {
         [SolrFieldName("lastUpdatedUserId_s")]
         public IUpdate? LastUpdatedUserId { get; set; }
@@ -26,7 +24,7 @@ namespace SolrCoreWeb.Models
         public IUpdate? Name { get; set; }
 
         [SolrFieldName("id")]
-        public string Id { get; set; }
+        public string Id { get; set; } = string.Empty;
 
         public void OnDelete(string userId, params object[] objects)
         {
