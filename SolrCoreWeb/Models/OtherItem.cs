@@ -26,7 +26,7 @@ namespace SolrCoreWeb.Models
         public string? CreatedUserId { get; set; }
 
         [SolrFieldName("id")]
-        public string? Id { get; set; }
+        public string Id { get; set; } = string.Empty;
 
         [SolrFieldName("lastUpdatedDate_dt")]
         public DateTime LastUpdatedDate { get; set; }

@@ -12,44 +12,41 @@ namespace SolrCoreWeb.Controllers
     [Route("[controller]")]
     public class OtherTestController : ControllerBase
     {
-        private readonly ILogger<OtherTestController> _logger;
         private readonly ISolrRepository<string, OtherItem> _solrRepository;
 
-        public OtherTestController(ILogger<OtherTestController> logger,
-            ISolrRepository<string, OtherItem> solrRepository)
+        public OtherTestController(ISolrRepository<string, OtherItem> solrRepository)
         {
-            _logger = logger;
             _solrRepository = solrRepository;
         }
 
         [HttpPost]
         public async Task<bool> Post(OtherItem item)
         {
-            var res = await _solrRepository.AddAsync(item);
-            return res;
+            var response = await _solrRepository.AddAsync(item);
+            return response;
         }
 
         [HttpPost("Range")]
         public async Task<bool> PostRange(IEnumerable<OtherItem> items)
         {
-            var res = await _solrRepository.AddRangeAsync(items);
-            return res;
+            var response = await _solrRepository.AddRangeAsync(items);
+            return response;
         }
 
         [HttpPut]
         public async Task<bool> Put(OtherItem item)
         {
             var update = Map(item);
-            var res = await _solrRepository.UpdateAsync(update);
-            return res;
+            var response = await _solrRepository.UpdateAsync(update);
+            return response;
         }
 
         [HttpPut("Range")]
         public async Task<bool> PutRange(IEnumerable<OtherItem> items)
         {
             var updates = items.Select(Map);
-            var res = await _solrRepository.UpdateRangeAsync(updates);
-            return res;
+            var response = await _solrRepository.UpdateRangeAsync(updates);
+            return response;
         }
 
         private static ItemUpdate Map(OtherItem item)
@@ -66,8 +63,8 @@ namespace SolrCoreWeb.Controllers
         [HttpDelete("{id}")]
         public async Task<bool> Delete(string id)
         {
-            var res = await _solrRepository.DeleteAsync<ItemUpdate>(id);
-            return res;
+            var response = await _solrRepository.DeleteAsync<ItemUpdate>(id);
+            return response;
         }
     }
 }
