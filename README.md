@@ -48,7 +48,15 @@ builder.Services.AddSolrCore(options => options.BaseAddress = new Uri("http://lo
     .AddSolrRepository<string, Item>("items");
 ```
 
-Then inject ISolrRepository<string, Item> and use it:
+Then inject ISolrRepository<string, Item> and use it. These are the usings the examples need:
+
+```csharp
+using SolrCore;
+using SolrCore.Models;
+using SolrCore.Query;
+using SolrCore.QueryBuilder;
+using SolrCore.Repository;
+```
 
 ```csharp
 await _items.AddAsync(new Item { Name = "Bike", Price = 120 });
@@ -234,8 +242,12 @@ The changelog is in [SolrCore/README.md](SolrCore/README.md).
 
 ## Working on SolrCore
 
-- Start Solr with `docker compose up -d`. Use `SOLR_VERSION=10 docker compose up -d` for Solr 10.
+- Start Solr with `docker compose up -d`. Use `SOLR_VERSION=10 docker compose up -d -V` for Solr 10.
+- Add `-V` whenever you switch Solr versions. It starts with empty cores, because Solr 9 can't open an index that Solr 10 wrote.
 - Run the tests with `dotnet test`. The integration tests are skipped if Solr isn't running.
+- The tests run on .NET 10 by default. To run them on another version, set TestTargetFrameworks to `net8.0;net9.0;net10.0;net11.0` and pass `--framework`. Run one version at a time, since they share the same Solr cores.
+- SolrCorePackageTests checks the real packages the way a user gets them. Run `dotnet pack SolrCore -o artifacts` and `dotnet pack SolrCore.EntityDefaults -o artifacts`, then `dotnet run --project SolrCorePackageTests --framework net10.0`. Delete SolrCorePackageTests/packages before running it again on a new pack of the same version, or it reuses the old one.
+- CI runs all of this on every .NET version against Solr 9 and 10, and the publish workflow runs it again before anything goes to NuGet.
 - Building for .NET 11 needs the .NET 11 SDK. Without it, set LibraryTargetFrameworks to `net8.0;net9.0;net10.0`.
 - Code style is in CODING_STYLE.md, writing style is in WRITING_STYLE.md, and the roadmap is in PLAN.md.
 - The SolrCoreWeb project is a small sample app that uses the test and other_test cores from the Docker setup.
