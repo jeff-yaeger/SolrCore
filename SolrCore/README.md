@@ -1,80 +1,65 @@
 # SolrCore
 
-A lightweight Apache Solr client for .NET 8, 9, 10 and 11 that speaks JSON only.
+A lightweight Apache Solr client for .NET 8, 9, 10 and 11. It talks to Solr in JSON only and plugs into the normal .NET dependency injection setup.
 
 ```csharp
 builder.Services.AddSolrCore(options => options.BaseAddress = new Uri("http://localhost:8983/"))
-    .AddSolrRepository<string, Item>("items")
-    .AddSolrRepository<string, Order>(options =>
-    {
-        options.CoreName = "orders";
-        options.DefaultCommit = SolrCommit.Soft;
-    });
+    .AddSolrRepository<string, Item>("items");
 ```
 
-Inject `ISolrRepository<string, Item>` wherever you need it.
+Then inject ISolrRepository<string, Item> wherever you need it. The full guide, with querying, atomic updates, soft deletes and nested documents, is at https://github.com/jeff-yaeger/SolrCore.
 
-- **Same type, second core:** `.AddSolrRepository<string, Item>("archive", options => options.CoreName = "items_archive")`, then inject it with `[FromKeyedServices("archive")]`.
-- **Second Solr server:** `builder.Services.AddSolrCore("reporting", options => options.BaseAddress = ...)` and add its repositories to that builder.
-- **Authentication or retries:** add handlers to the server's `HttpClient`, for example `.HttpClient.AddHttpMessageHandler<YourHandler>()`.
-- **Your own serializer or write hook:** `.UseSerializer<YourSerializer>()` and `.UseWriteInterceptor<YourInterceptor>()`.
-- **Created and updated values:** to fill these in before every write, add [Ebasoft.SolrCore.EntityDefaults](https://www.nuget.org/packages/Ebasoft.SolrCore.EntityDefaults).
+To fill in created and updated values before every write, add [Ebasoft.SolrCore.EntityDefaults](https://www.nuget.org/packages/Ebasoft.SolrCore.EntityDefaults).
 
-Check out https://github.com/jeff-yaeger/SolrCore to see how the sample project is set up.
-
-see: https://www.nuget.org/packages/Ebasoft.SolrCore
+Tested against Solr 9.11 and 10.1.
 
 Changes:
 
 v11.0.0 -
 
-Targets .NET 8, 9, 10 and 11. .NET Framework and .NET Standard users can stay on 8.0.0. From now on the major version is the newest .NET the package supports.
+This is a big release with breaking changes. If you're upgrading from 8.0.0 or earlier, go through this list first.
 
-Uses System.Text.Json. Newtonsoft is no longer a dependency, and atomic updates (Set, Add, Remove, Increment, AddDistinct) serialize correctly.
+Breaking changes:
 
-Dates are written in UTC on a 24-hour clock with milliseconds. Before this, 1 PM was sent to Solr as 01.
+- Only targets .NET 8, 9, 10 and 11. If you're on .NET Framework or .NET Standard, stay on 8.0.0.
+- Setup changed. Use AddSolrCore(options => ...) and then AddSolrRepository<TKey, TEntity>(...) for each core. This replaces AddHttpClient("SolrCore", ...), AddSolrCore<TKey, TEntity>(coreName) and AddSolr().
+- Newtonsoft was removed. Newtonsoft attributes like JsonObject are ignored now. Null values are left out automatically.
+- The EbaSoft.EntityDefaults support moved to its own package. Install Ebasoft.SolrCore.EntityDefaults and call .AddEntityDefaults<YourSetter>() on the builder.
+- Soft delete uses ISolrSoftDelete instead of ISoftDelete.
+- Delete types implement ISolrDocument<TKey> instead of IEntity<TKey>. Types that should send an update when deleted implement ISolrDeleteAsUpdate instead of relying on IOnDelete<TKey>.
+- Add, update and delete return Task instead of Task<bool>. If Solr rejects a request, they throw a SolrException.
+- The bool commit parameter was replaced by SolrCommit. The default changed from a hard commit on every write to a commit within one second.
+- Overwrite protection is off by default. If you relied on it to create ids, set UseOverwriteProtection = true on the repository. Otherwise Solr will reject documents without an id.
+- Values in ByField and ByRange are escaped now. If you passed wildcards like "Bik*", use the new Raw query instead.
+- GetAsync takes a QueryBuilder.
+- Renamed SortEnum to SortDirection, QOperatorEnum to QueryOperator, and Path to NestPath. Path clashed with System.IO.Path in every project that uses implicit usings.
+- DocResponse.NumFound is a long.
 
-New setup: AddSolrCore(options => ...) followed by AddSolrRepository<TKey, TEntity>(...) for each core replaces AddHttpClient("SolrCore", ...), AddSolrCore<TKey, TEntity>(coreName) and AddSolr(). Each repository has its own options (core name, overwrite protection, default commit). The same type can be registered for several cores with a service key, and an app can talk to several Solr servers.
+Added:
 
-Removed the EbaSoft.EntityDefaults dependency. Install Ebasoft.SolrCore.EntityDefaults and call .AddEntityDefaults<YourSetter>() on the builder in place of AddSolr(setter: typeof(YourSetter)).
+- Added support for the same type in several cores, and for several Solr servers in one app.
+- Added options for each repository: core name, overwrite protection and default commit.
+- Added ISolrWriteInterceptor, which runs before every add, update and delete.
+- Added the Raw query for wildcards and your own Solr syntax.
+- Added request logging at the Debug level through ILogger.
+- Added a CancellationToken to every repository method.
+- ByRange accepts numbers and dates, and a null or "*" bound is open.
 
-Added ISolrWriteInterceptor, which runs before every add, update and delete.
+Changed:
 
-Soft delete is built in. Entities implement ISolrSoftDelete instead of ISoftDelete. Adding sets Active to true, and deleting sends an atomic update that sets Active to false, so the rest of the document is kept.
+- Switched to System.Text.Json.
+- Queries are sent as a form POST, so long queries and special characters work.
+- Deleting by id uses Solr's delete by id, which also removes nested documents.
+- Dates are sent in UTC and keep their milliseconds.
 
-Delete types that should send an update instead of removing the document implement ISolrDeleteAsUpdate. They used to rely on IOnDelete<TKey>.
+Fixed:
 
-Delete types implement ISolrDocument<TKey> instead of IEntity<TKey>. ISolrId<TKey> now extends ISolrDocument<TKey>.
-
-Every repository method takes an optional CancellationToken.
-
-Failed requests throw SolrException with the status code, the request path and Solr's own error message. Add, update and delete methods return Task instead of Task<bool>, and queries no longer return an empty result when Solr fails.
-
-The bool commit parameter is replaced by SolrCommit: None, Soft, Hard or Within(TimeSpan). The default is Within(1 second) and can be changed per repository. It used to be a hard commit on every write.
-
-Overwrite protection is off by default. Set UseOverwriteProtection = true in the repository's options if you rely on it to generate ids.
-
-Values in ByField and ByRange are escaped, so user input can no longer change the query. Use the new Raw query for wildcards or your own Solr syntax. Range bounds are quoted, a null or "*" bound is open, and ByRange accepts numbers and dates as well as strings.
-
-Numbers and dates in queries are formatted the same way on every machine. A German machine used to send 5.5 as 5,5.
-
-Queries are sent to Solr as a form POST, so long queries and special characters work. GetAsync takes a QueryBuilder.
-
-GetAsync<TResult> now translates field names for every result type.
-
-Deleting by id uses Solr's delete by id, which also removes the document's nested children.
-
-DocResponse.NumFound is a long.
-
-Requests are logged at Debug through ILogger.
-
-Tested against Solr 9.11 and 10.1.
-
-Renamed SortEnum to SortDirection and QOperatorEnum to QueryOperator.
-
-Fixed range updates losing values set by the entity setter when given a deferred sequence such as items.Select(...).
-
-Fixed deletes by id when the id contains a hyphen, such as a GUID.
+- Fixed dates being sent on a 12-hour clock. 1 PM was sent to Solr as 01.
+- Fixed numbers in queries depending on the machine's language settings. A German machine sent 5.5 as 5,5.
+- Fixed a soft delete through a full entity type replacing the whole document.
+- Fixed range updates losing values set by the entity setter when given something like items.Select(...).
+- Fixed GetAsync<TResult> not translating field names.
+- Fixed failed requests silently returning false or an empty result.
 
 v8.0.0 -
 
