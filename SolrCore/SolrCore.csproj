@@ -5,6 +5,7 @@
         <PackageId>Ebasoft.SolrCore</PackageId>
         <Description>A lightweight Apache Solr client for .NET that speaks JSON only: typed queries, nested documents, atomic updates and soft deletes.</Description>
         <PackageReadmeFile>README.md</PackageReadmeFile>
+        <EnablePackageValidation>true</EnablePackageValidation>
     </PropertyGroup>
 
     <ItemGroup>

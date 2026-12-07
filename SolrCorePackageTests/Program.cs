@@ -1,0 +1,77 @@
+namespace SolrCorePackageTests
+{
+    using System.Runtime.InteropServices;
+    using Microsoft.Extensions.DependencyInjection;
+    using SolrCore;
+    using SolrCore.EntityDefaults;
+    using SolrCore.Models;
+    using SolrCore.Query;
+    using SolrCore.QueryBuilder;
+    using SolrCore.Repository;
+
+    public static class Program
+    {
+        public static async Task<int> Main()
+        {
+            var solrUrl = Environment.GetEnvironmentVariable("SOLRCORE_SOLR_URL") ?? "http://localhost:8983/";
+            var services = new ServiceCollection();
+            services.AddSolrCore(options => options.BaseAddress = new Uri(solrUrl))
+                .AddSolrRepository<string, PackageItem>(options =>
+                {
+                    options.CoreName = "test";
+                    options.DefaultCommit = SolrCommit.Hard;
+                })
+                .AddEntityDefaults<PackageEntitySetter>();
+
+            await using var provider = services.BuildServiceProvider();
+            var items = provider.GetRequiredService<ISolrRepository<string, PackageItem>>();
+            var runtime = RuntimeInformation.FrameworkDescription;
+
+            try
+            {
+                await AddUpdateAndDeleteAsync(items);
+            }
+            catch (Exception exception)
+            {
+                Console.Error.WriteLine($"FAIL on {runtime}: {exception.Message}");
+                return 1;
+            }
+
+            Console.WriteLine($"PASS on {runtime} with {typeof(SolrCommit).Assembly.Location}");
+            return 0;
+        }
+
+        private static async Task AddUpdateAndDeleteAsync(ISolrRepository<string, PackageItem> items)
+        {
+            var name = $"Package test {Guid.NewGuid():N}";
+            await items.AddAsync(new PackageItem { Name = name, Price = 12.5 });
+
+            var added = await FindByNameAsync(items, name);
+            Expect(added.Count == 1, "the added item to be found");
+            Expect(added[0].CreatedBy == PackageEntitySetter.UserId, "the add-on to set CreatedBy");
+            Expect(added[0].Price == 12.5, "the price to round-trip");
+
+            await items.UpdateAsync(new PackageItemPriceUpdate { Id = added[0].Id, Price = new Set(99.0) });
+            var updated = await FindByNameAsync(items, name);
+            Expect(updated[0].Price == 99.0, "the atomic update to change the price");
+
+            await items.DeleteAsync<PackageItem>(added[0].Id);
+            var deleted = await FindByNameAsync(items, name);
+            Expect(deleted.Count == 0, "the delete to remove the item");
+        }
+
+        private static async Task<List<PackageItem>> FindByNameAsync(ISolrRepository<string, PackageItem> items, string name)
+        {
+            var response = await items.GetAsync(new QueryBuilder(new Q(new ByField(nameof(PackageItem.Name), name))));
+            return response.Response.Docs.ToList();
+        }
+
+        private static void Expect(bool condition, string expectation)
+        {
+            if (!condition)
+            {
+                throw new InvalidOperationException($"Expected {expectation}.");
+            }
+        }
+    }
+}
