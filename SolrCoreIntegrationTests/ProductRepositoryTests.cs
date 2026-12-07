@@ -229,6 +229,21 @@ namespace SolrCoreIntegrationTests
             Assert.That(exception.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
         }
 
+        [Test]
+        public async Task AddAsync_WhenTheSameTypeIsRegisteredForTwoCores_KeepsTheirDocumentsSeparate()
+        {
+            await SolrServer.ArchivedProducts.AddAsync(NewProduct("Archived"), SolrCommit.Soft);
+
+            var inMainCore = await CountAsync();
+            var inArchiveCore = (await SolrServer.ArchivedProducts.GetAsync(TaggedQuery())).Response.NumFound;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(inMainCore, Is.Zero);
+                Assert.That(inArchiveCore, Is.EqualTo(1));
+            });
+        }
+
         private Product NewProduct(string name, double? price = null, int? quantity = null, DateTime? createdDate = null)
         {
             return new Product

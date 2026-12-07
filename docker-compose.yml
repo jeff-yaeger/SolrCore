@@ -7,4 +7,4 @@ services:
     command:
       - bash
       - -c
-      - precreate-core test && precreate-core other_test && precreate-core solrcore_tests && exec solr-foreground --user-managed
+      - precreate-core test && precreate-core other_test && precreate-core solrcore_tests && precreate-core solrcore_tests_archive && exec solr-foreground --user-managed

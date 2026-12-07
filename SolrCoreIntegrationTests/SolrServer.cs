@@ -3,20 +3,21 @@ namespace SolrCoreIntegrationTests
     using Microsoft.Extensions.DependencyInjection;
     using Models;
     using SolrCore;
-    using SolrCore.Connection;
-    using SolrCore.Interceptors;
     using SolrCore.Repository;
 
     [SetUpFixture]
     public class SolrServer
     {
         public const string CoreName = "solrcore_tests";
+        public const string ArchiveCoreName = "solrcore_tests_archive";
+        public const string ArchiveKey = "archive";
 
         private static ServiceProvider? _services;
 
         public static Uri Address { get; } = new Uri(Environment.GetEnvironmentVariable("SOLRCORE_SOLR_URL") ?? "http://localhost:8983/");
 
         public static ISolrRepository<string, Product> Products => GetRepository<Product>();
+        public static ISolrRepository<string, Product> ArchivedProducts => GetArchiveRepository<Product>();
         public static ISolrRepository<string, Note> Notes => GetRepository<Note>();
         public static ISolrRepository<string, MissingCoreDocument> MissingCore => GetRepository<MissingCoreDocument>();
 
@@ -26,16 +27,17 @@ namespace SolrCoreIntegrationTests
             await WaitForSolrAsync();
 
             var serviceCollection = new ServiceCollection();
-            serviceCollection.AddHttpClient(SolrConnection.HttpClientName, httpClient => { httpClient.BaseAddress = Address; });
-            serviceCollection.AddLogging()
-                .AddSingleton<ISolrWriteInterceptor, MarkDeletedInterceptor>()
-                .AddSolrCore<string, Product>(CoreName)
-                .AddSolrCore<string, Note>(CoreName)
-                .AddSolrCore<string, MissingCoreDocument>("core_that_does_not_exist")
-                .AddSolr();
+            serviceCollection.AddLogging();
+            serviceCollection.AddSolrCore(options => options.BaseAddress = Address)
+                .AddSolrRepository<string, Product>(CoreName)
+                .AddSolrRepository<string, Product>(ArchiveKey, options => options.CoreName = ArchiveCoreName)
+                .AddSolrRepository<string, Note>(CoreName)
+                .AddSolrRepository<string, MissingCoreDocument>("core_that_does_not_exist")
+                .UseWriteInterceptor<MarkDeletedInterceptor>();
 
             _services = serviceCollection.BuildServiceProvider();
             await Notes.DeleteAllAsync<Note>(SolrCommit.Hard);
+            await ArchivedProducts.DeleteAllAsync<Note>(SolrCommit.Hard);
         }
 
         [OneTimeTearDown]
@@ -49,8 +51,17 @@ namespace SolrCoreIntegrationTests
 
         private static ISolrRepository<string, TEntity> GetRepository<TEntity>() where TEntity : class
         {
-            var services = _services ?? throw new InvalidOperationException("Solr services are not started.");
-            return services.GetRequiredService<ISolrRepository<string, TEntity>>();
+            return GetServices().GetRequiredService<ISolrRepository<string, TEntity>>();
+        }
+
+        private static ISolrRepository<string, TEntity> GetArchiveRepository<TEntity>() where TEntity : class
+        {
+            return GetServices().GetRequiredKeyedService<ISolrRepository<string, TEntity>>(ArchiveKey);
+        }
+
+        private static ServiceProvider GetServices()
+        {
+            return _services ?? throw new InvalidOperationException("Solr services are not started.");
         }
 
         private static async Task WaitForSolrAsync()
