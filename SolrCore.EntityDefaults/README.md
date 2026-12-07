@@ -3,11 +3,9 @@
 Connects [EbaSoft.EntityDefaults](https://www.nuget.org/packages/EbaSoft.EntityDefaults) to [Ebasoft.SolrCore](https://www.nuget.org/packages/Ebasoft.SolrCore). Your `IEntitySetter` runs before every add, update and delete, so values like created date, created user and last updated user are filled in for you.
 
 ```csharp
-builder.Services.AddHttpClient("SolrCore", httpClient => { httpClient.BaseAddress = new Uri("http://localhost:8983/"); });
-
-builder.Services.AddSolrCore<string, Item>("items")
-    .AddSolr()
-    .AddSolrEntityDefaults<EntitySetter>();
+builder.Services.AddSolrCore(options => options.BaseAddress = new Uri("http://localhost:8983/"))
+    .AddSolrRepository<string, Item>("items")
+    .AddEntityDefaults<EntitySetter>();
 ```
 
 ## Deletes

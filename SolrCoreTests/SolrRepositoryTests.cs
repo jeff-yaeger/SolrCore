@@ -20,10 +20,6 @@ namespace SolrCoreTests
         public void Setup()
         {
             _connection = new FakeSolrConnection();
-            SolrRepository<string, SoftDeleteItem>.SetCoreName("items");
-            SolrRepository<string, SoftDeleteItem>.SetOverwriteProtection(false);
-            SolrRepository<string, PlainItem>.SetCoreName("items");
-            SolrRepository<string, PlainItem>.SetOverwriteProtection(false);
         }
 
         [Test]
@@ -170,9 +166,23 @@ namespace SolrCoreTests
             Assert.That(_connection.Queried.Single(), Does.Contain(new KeyValuePair<string, string>("q", "name_s:name")));
         }
 
-        private SolrRepository<string, TEntity> CreateRepository<TEntity>(ISolrWriteInterceptor? interceptor = null) where TEntity : class
+        [Test]
+        public async Task AddAsync_WhenRepositoryHasItsOwnDefaultCommit_UsesIt()
         {
-            return new SolrRepository<string, TEntity>(_connection, new SolrSerializer(), interceptor ?? new DoNothingSolrWriteInterceptor());
+            var repository = CreateRepository<PlainItem>(options: new SolrRepositoryOptions { CoreName = "items", DefaultCommit = SolrCommit.Hard });
+
+            await repository.AddAsync(new PlainItem { Id = "1" });
+
+            Assert.That(_connection.Commits.Single(), Is.SameAs(SolrCommit.Hard));
+        }
+
+        private SolrRepository<string, TEntity> CreateRepository<TEntity>(ISolrWriteInterceptor? interceptor = null, SolrRepositoryOptions? options = null) where TEntity : class
+        {
+            return new SolrRepository<string, TEntity>(
+                options ?? new SolrRepositoryOptions { CoreName = "items" },
+                _connection,
+                new SolrSerializer(),
+                interceptor ?? new DoNothingSolrWriteInterceptor());
         }
     }
 }

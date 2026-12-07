@@ -15,17 +15,20 @@ namespace SolrCore.Repository
     public class SolrRepository<TKey, TEntity> : ISolrRepository<TKey, TEntity> where TEntity : class where TKey : IEquatable<TKey>
     {
         private const string IdField = "id";
-        private static readonly SolrCommit DefaultCommit = SolrCommit.Within(TimeSpan.FromSeconds(1));
-        private static string _coreName = string.Empty;
-        private static bool _useOverwriteProtection;
+        private readonly SolrRepositoryOptions _options;
         private readonly ISolrSerializer _serializer;
         private readonly ISolrConnection _solrConnection;
         private readonly ISolrWriteInterceptor _writeInterceptor;
 
-        public SolrRepository(ISolrConnection solrConnection,
+        public SolrRepository(SolrRepositoryOptions options,
+            ISolrConnection solrConnection,
             ISolrSerializer serializer,
             ISolrWriteInterceptor writeInterceptor)
         {
+            ArgumentNullException.ThrowIfNull(options);
+            ArgumentException.ThrowIfNullOrEmpty(options.CoreName);
+            ArgumentNullException.ThrowIfNull(options.DefaultCommit);
+            _options = options;
             _solrConnection = solrConnection;
             _serializer = serializer;
             _writeInterceptor = writeInterceptor;
@@ -47,7 +50,7 @@ namespace SolrCore.Repository
             Activate(documents);
             await _writeInterceptor.BeforeWriteAsync(documents, SolrWriteAction.Add, cancellationToken).ConfigureAwait(false);
 
-            if (_useOverwriteProtection && documents is IEnumerable<ISolrId<TKey>> solrIdDocuments)
+            if (_options.UseOverwriteProtection && documents is IEnumerable<ISolrId<TKey>> solrIdDocuments)
             {
                 await ConfirmIdsNotInUseAsync(solrIdDocuments.ToArray(), cancellationToken).ConfigureAwait(false);
             }
@@ -121,16 +124,6 @@ namespace SolrCore.Repository
             await PostDeleteQueryAsync(new AllQuery().Render(CreateBuilder()), commit, cancellationToken).ConfigureAwait(false);
         }
 
-        public static void SetCoreName(string coreName)
-        {
-            _coreName = coreName;
-        }
-
-        public static void SetOverwriteProtection(bool useOverwriteProtection)
-        {
-            _useOverwriteProtection = useOverwriteProtection;
-        }
-
         private static Builder CreateBuilder(bool ignoreDefaultQueries = false)
         {
             return new Builder(SolrEntity<TEntity>.Translations, SolrEntity<TEntity>.DefaultQueries, ignoreDefaultQueries);
@@ -194,13 +187,13 @@ namespace SolrCore.Repository
 
         private async Task PostAsync(string body, SolrCommit? commit, CancellationToken cancellationToken)
         {
-            await _solrConnection.PostAsync(body, _coreName, commit ?? DefaultCommit, cancellationToken).ConfigureAwait(false);
+            await _solrConnection.PostAsync(body, _options.CoreName, commit ?? _options.DefaultCommit, cancellationToken).ConfigureAwait(false);
         }
 
         private async Task<SolrResponse<TResult>> QueryAsync<TResult>(QueryBuilder query, Builder builder, CancellationToken cancellationToken) where TResult : class
         {
             var parameters = query.BuildParameters(builder);
-            var responseContent = await _solrConnection.QueryAsync(parameters, _coreName, cancellationToken).ConfigureAwait(false);
+            var responseContent = await _solrConnection.QueryAsync(parameters, _options.CoreName, cancellationToken).ConfigureAwait(false);
             return _serializer.Deserialize<SolrResponse<TResult>>(responseContent) ?? new SolrResponse<TResult>();
         }
 
