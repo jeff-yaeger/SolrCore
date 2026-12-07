@@ -1,0 +1,100 @@
+namespace SolrCoreIntegrationTests
+{
+    using Microsoft.Extensions.DependencyInjection;
+    using Models;
+    using SolrCore;
+    using SolrCore.Connection;
+    using SolrCore.Interceptors;
+    using SolrCore.Repository;
+
+    [SetUpFixture]
+    public class SolrServer
+    {
+        public const string CoreName = "solrcore_tests";
+
+        private static ServiceProvider? _services;
+
+        public static Uri Address { get; } = new Uri(Environment.GetEnvironmentVariable("SOLRCORE_SOLR_URL") ?? "http://localhost:8983/");
+
+        public static ISolrRepository<string, Product> Products => GetRepository<Product>();
+        public static ISolrRepository<string, Note> Notes => GetRepository<Note>();
+        public static ISolrRepository<string, MissingCoreDocument> MissingCore => GetRepository<MissingCoreDocument>();
+
+        [OneTimeSetUp]
+        public async Task StartAsync()
+        {
+            await WaitForSolrAsync();
+
+            var serviceCollection = new ServiceCollection();
+            serviceCollection.AddHttpClient(SolrConnection.HttpClientName, httpClient => { httpClient.BaseAddress = Address; });
+            serviceCollection.AddLogging()
+                .AddSingleton<ISolrWriteInterceptor, MarkDeletedInterceptor>()
+                .AddSolrCore<string, Product>(CoreName)
+                .AddSolrCore<string, Note>(CoreName)
+                .AddSolrCore<string, MissingCoreDocument>("core_that_does_not_exist")
+                .AddSolr();
+
+            _services = serviceCollection.BuildServiceProvider();
+            await Notes.DeleteAllAsync<Note>(SolrCommit.Hard);
+        }
+
+        [OneTimeTearDown]
+        public async Task StopAsync()
+        {
+            if (_services != null)
+            {
+                await _services.DisposeAsync();
+            }
+        }
+
+        private static ISolrRepository<string, TEntity> GetRepository<TEntity>() where TEntity : class
+        {
+            var services = _services ?? throw new InvalidOperationException("Solr services are not started.");
+            return services.GetRequiredService<ISolrRepository<string, TEntity>>();
+        }
+
+        private static async Task WaitForSolrAsync()
+        {
+            var solrIsRequired = Environment.GetEnvironmentVariable("SOLRCORE_REQUIRE_SOLR") == "true";
+            var timeout = solrIsRequired ? TimeSpan.FromSeconds(90) : TimeSpan.FromSeconds(30);
+            var pingAddress = new Uri(Address, $"solr/{CoreName}/admin/ping");
+            using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+
+            var stopAt = DateTime.UtcNow + timeout;
+            while (DateTime.UtcNow < stopAt)
+            {
+                if (await IsRespondingAsync(httpClient, pingAddress))
+                {
+                    return;
+                }
+
+                await Task.Delay(TimeSpan.FromSeconds(1));
+            }
+
+            var message = $"Solr is not responding at {pingAddress}. Start it with `docker compose up -d`.";
+            if (solrIsRequired)
+            {
+                Assert.Fail(message);
+            }
+
+            Assert.Ignore(message);
+        }
+
+        private static async Task<bool> IsRespondingAsync(HttpClient httpClient, Uri pingAddress)
+        {
+            try
+            {
+                using var response = await httpClient.GetAsync(pingAddress);
+                return response.IsSuccessStatusCode;
+            }
+            catch (HttpRequestException)
+            {
+                return false;
+            }
+            catch (TaskCanceledException)
+            {
+                return false;
+            }
+        }
+    }
+}

@@ -25,7 +25,12 @@ jobs:
             exit 1
           fi
 
+      - name: Start Solr
+        run: docker compose up -d
+
       - run: dotnet test --configuration Release
+        env:
+          SOLRCORE_REQUIRE_SOLR: 'true'
 
       - run: dotnet pack --configuration Release --output artifacts
 
