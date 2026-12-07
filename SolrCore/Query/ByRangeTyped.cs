@@ -6,17 +6,13 @@ namespace SolrCore.Query
 
     public class ByRange<T> : Query where T : SolrEntity<T>
     {
-        private readonly string _end;
+        private readonly object? _end;
         private readonly string _name;
-        private readonly string _start;
+        private readonly object? _start;
 
-        public ByRange(string name, string start, string end)
+        public ByRange(string name, object? start, object? end)
         {
-            if (string.IsNullOrEmpty(name))
-            {
-                throw new ArgumentNullException(name);
-            }
-
+            ArgumentException.ThrowIfNullOrEmpty(name);
             _name = GetFieldName(name, SolrEntity<T>.Translations);
             _start = start;
             _end = end;
@@ -24,7 +20,7 @@ namespace SolrCore.Query
 
         public override string Render(Builder dto)
         {
-            return $"{_name}:[{_start} TO {_end}]";
+            return $"{_name}:[{QueryValue.RangeBound(_start)} TO {QueryValue.RangeBound(_end)}]";
         }
     }
 }

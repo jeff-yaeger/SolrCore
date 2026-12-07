@@ -1,11 +1,12 @@
 namespace SolrCore.Connection
 {
+    using System.Collections.Generic;
     using System.Threading;
     using System.Threading.Tasks;
 
     public interface ISolrConnection
     {
-        Task<bool> PostAsync(string serialized, string coreName, bool commit = true, CancellationToken cancellationToken = default);
-        Task<string> GetAsync(string query, string coreName, CancellationToken cancellationToken = default);
+        Task PostAsync(string body, string coreName, SolrCommit commit, CancellationToken cancellationToken = default);
+        Task<string> QueryAsync(IReadOnlyList<KeyValuePair<string, string>> parameters, string coreName, CancellationToken cancellationToken = default);
     }
 }

@@ -1,81 +1,113 @@
 namespace SolrCore.Connection
 {
     using System;
+    using System.Collections.Generic;
+    using System.Linq;
     using System.Net.Http;
     using System.Text;
+    using System.Text.Json;
     using System.Threading;
     using System.Threading.Tasks;
+    using Microsoft.Extensions.Logging;
+    using Microsoft.Extensions.Logging.Abstractions;
 
     public class SolrConnection : ISolrConnection
     {
-        private readonly IHttpClientFactory _factory;
+        public const string HttpClientName = "SolrCore";
+        private const int MaximumErrorLength = 1000;
 
-        public SolrConnection(IHttpClientFactory factory)
+        private readonly IHttpClientFactory _factory;
+        private readonly ILogger<SolrConnection> _logger;
+
+        public SolrConnection(IHttpClientFactory factory, ILogger<SolrConnection>? logger = null)
         {
             _factory = factory;
+            _logger = logger ?? NullLogger<SolrConnection>.Instance;
         }
 
-        public async Task<bool> PostAsync(string serialized, string coreName, bool commit = true, CancellationToken cancellationToken = default)
+        public async Task PostAsync(string body, string coreName, SolrCommit commit, CancellationToken cancellationToken = default)
         {
+            ArgumentException.ThrowIfNullOrEmpty(body);
+            ArgumentException.ThrowIfNullOrEmpty(coreName);
+            ArgumentNullException.ThrowIfNull(commit);
+
+            var requestPath = $"solr/{coreName}/update{commit.ToQueryString()}";
+            _logger.LogDebug("Posting to Solr {RequestPath}: {Body}", requestPath, body);
+
+            using var content = new StringContent(body, Encoding.UTF8, "application/json");
+            using var response = await GetClient().PostAsync(requestPath, content, cancellationToken).ConfigureAwait(false);
+            await ThrowIfFailedAsync(response, requestPath, cancellationToken).ConfigureAwait(false);
+        }
+
+        public async Task<string> QueryAsync(IReadOnlyList<KeyValuePair<string, string>> parameters, string coreName, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(parameters);
             ArgumentException.ThrowIfNullOrEmpty(coreName);
 
-            if (string.IsNullOrEmpty(serialized))
+            var requestPath = $"solr/{coreName}/select";
+            if (_logger.IsEnabled(LogLevel.Debug))
             {
-                return false;
+                var readableParameters = string.Join("&", parameters.Select(parameter => $"{parameter.Key}={parameter.Value}"));
+                _logger.LogDebug("Querying Solr {RequestPath}: {Parameters}", requestPath, readableParameters);
             }
 
-#if DEBUG
-            Console.WriteLine($"Request: {serialized}");
-#endif
-
-            using var json = new StringContent(serialized, Encoding.UTF8, "application/json");
-            var requestUri = $"solr/{coreName}/update?commit={commit.ToSolrValue()}";
-            using var response = await GetClient().PostAsync(requestUri, json, cancellationToken).ConfigureAwait(false);
-#if DEBUG
-            await WriteFailureAsync(response, cancellationToken).ConfigureAwait(false);
-#endif
-            return response.IsSuccessStatusCode;
+            using var content = new FormUrlEncodedContent(parameters);
+            using var response = await GetClient().PostAsync(requestPath, content, cancellationToken).ConfigureAwait(false);
+            await ThrowIfFailedAsync(response, requestPath, cancellationToken).ConfigureAwait(false);
+            return await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        public async Task<string> GetAsync(string query, string coreName, CancellationToken cancellationToken = default)
-        {
-            ArgumentException.ThrowIfNullOrEmpty(coreName);
-            ArgumentException.ThrowIfNullOrEmpty(query);
-
-#if DEBUG
-            Console.WriteLine($"Query: {query}");
-#endif
-
-            var requestUri = $"solr/{coreName}/select{query}";
-            using var response = await GetClient().GetAsync(requestUri, cancellationToken).ConfigureAwait(false);
-#if DEBUG
-            await WriteFailureAsync(response, cancellationToken).ConfigureAwait(false);
-#endif
-            if (response.IsSuccessStatusCode)
-            {
-                return await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            }
-
-            return string.Empty;
-        }
-
-        private HttpClient GetClient()
-        {
-            return _factory.CreateClient("SolrCore");
-        }
-
-#if DEBUG
-        private static async Task WriteFailureAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+        private static async Task ThrowIfFailedAsync(HttpResponseMessage response, string requestPath, CancellationToken cancellationToken)
         {
             if (response.IsSuccessStatusCode)
             {
                 return;
             }
 
-            Console.WriteLine($"Status Code: {response.StatusCode}");
-            Console.WriteLine($"Reason: {response.ReasonPhrase}");
-            Console.WriteLine($"Content: {await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false)}");
+            var responseContent = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            throw new SolrException(response.StatusCode, requestPath, ReadSolrErrorMessage(responseContent, response.ReasonPhrase));
         }
-#endif
+
+        private static string ReadSolrErrorMessage(string responseContent, string? reasonPhrase)
+        {
+            var jsonErrorMessage = TryReadJsonErrorMessage(responseContent);
+            if (jsonErrorMessage != null)
+            {
+                return jsonErrorMessage;
+            }
+
+            if (string.IsNullOrWhiteSpace(responseContent))
+            {
+                return reasonPhrase ?? string.Empty;
+            }
+
+            var trimmedContent = responseContent.Trim();
+            return trimmedContent.Length <= MaximumErrorLength ? trimmedContent : trimmedContent[..MaximumErrorLength];
+        }
+
+        private static string? TryReadJsonErrorMessage(string responseContent)
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(responseContent);
+                if (document.RootElement.ValueKind == JsonValueKind.Object
+                    && document.RootElement.TryGetProperty("error", out var error)
+                    && error.TryGetProperty("msg", out var message))
+                {
+                    return message.GetString();
+                }
+
+                return null;
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
+        private HttpClient GetClient()
+        {
+            return _factory.CreateClient(HttpClientName);
+        }
     }
 }

@@ -5,7 +5,7 @@ namespace SolrCore.Models
     public class DocResponse<T>
     {
         [SolrFieldName("numFound")]
-        public int NumFound { get; set; }
+        public long NumFound { get; set; }
 
         [SolrFieldName("start")]
         public int Start { get; set; }

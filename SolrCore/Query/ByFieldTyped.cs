@@ -7,16 +7,12 @@ namespace SolrCore.Query
     public class ByField<T> : Query, IQuote where T : SolrEntity<T>
     {
         private readonly string _name;
-        private readonly object _value;
+        private readonly object? _value;
         private bool _quotes;
 
-        public ByField(string name, object value)
+        public ByField(string name, object? value)
         {
-            if (string.IsNullOrEmpty(name))
-            {
-                throw new ArgumentNullException(name);
-            }
-
+            ArgumentException.ThrowIfNullOrEmpty(name);
             _name = GetFieldName(name, SolrEntity<T>.Translations);
             _value = value;
         }
@@ -28,7 +24,8 @@ namespace SolrCore.Query
 
         public override string Render(Builder dto)
         {
-            return _quotes ? $"{_name}:\"{_value}\"" : $"{_name}:{_value}";
+            var value = _quotes ? QueryValue.Quote(_value) : QueryValue.Escape(_value);
+            return $"{_name}:{value}";
         }
     }
 }

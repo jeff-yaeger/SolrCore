@@ -11,7 +11,7 @@ namespace SolrCore
 
     public static class Extensions
     {
-        public static IServiceCollection AddSolrCore<TKey, TEntity>(this IServiceCollection serviceCollection, string coreName, bool useOverwriteProtection = true) where TEntity : class where TKey : IEquatable<TKey>
+        public static IServiceCollection AddSolrCore<TKey, TEntity>(this IServiceCollection serviceCollection, string coreName, bool useOverwriteProtection = false) where TEntity : class where TKey : IEquatable<TKey>
         {
             serviceCollection.AddSingleton<ISolrRepository<TKey, TEntity>, SolrRepository<TKey, TEntity>>();
             SolrRepository<TKey, TEntity>.SetCoreName(coreName);
