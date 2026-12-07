@@ -45,19 +45,19 @@ namespace SolrCoreWeb.Models
             Id = Guid.NewGuid().ToString();
         }
 
-        public void OnAdd(string id, params object[] objects)
+        public void OnAdd(string userId, params object[] objects)
         {
             NewId();
             Active = true;
             CreatedDate = DateTime.UtcNow;
             LastUpdatedDate = DateTime.UtcNow;
-            if (string.IsNullOrEmpty(id))
+            if (string.IsNullOrEmpty(userId))
             {
                 return;
             }
 
-            CreatedUserId = id;
-            LastUpdatedUserId = id;
+            CreatedUserId = userId;
+            LastUpdatedUserId = userId;
         }
     }
 }
