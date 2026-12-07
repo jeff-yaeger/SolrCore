@@ -1,6 +1,6 @@
 namespace SolrCore.QueryBuilder
 {
-    public enum SortEnum
+    public enum SortDirection
     {
         Asc = 1,
         Desc = 2

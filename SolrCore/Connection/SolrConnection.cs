@@ -3,6 +3,7 @@ namespace SolrCore.Connection
     using System;
     using System.Net.Http;
     using System.Text;
+    using System.Threading;
     using System.Threading.Tasks;
 
     public class SolrConnection : ISolrConnection
@@ -14,86 +15,67 @@ namespace SolrCore.Connection
             _factory = factory;
         }
 
-        public async Task<bool> PostAsync(string serialize, string coreName, bool commit = true)
+        public async Task<bool> PostAsync(string serialized, string coreName, bool commit = true, CancellationToken cancellationToken = default)
         {
-            if (string.IsNullOrEmpty(coreName))
-            {
-                throw new ArgumentNullException("Solr core name is not registered. Please add core name");
-            }
+            ArgumentException.ThrowIfNullOrEmpty(coreName);
 
-            if (string.IsNullOrEmpty(serialize))
+            if (string.IsNullOrEmpty(serialized))
             {
                 return false;
             }
 
 #if DEBUG
-            Console.WriteLine($"Request: {serialize}");
+            Console.WriteLine($"Request: {serialized}");
 #endif
 
-            var json = new StringContent(
-                serialize,
-                Encoding.UTF8,
-                "application/json");
-
-            var httpClient = GetClient();
+            using var json = new StringContent(serialized, Encoding.UTF8, "application/json");
             var requestUri = $"solr/{coreName}/update?commit={commit.ToSolrValue()}";
-            using (var response =
-                   await httpClient.PostAsync(requestUri, json))
-            {
+            using var response = await GetClient().PostAsync(requestUri, json, cancellationToken).ConfigureAwait(false);
 #if DEBUG
-                if (!response.IsSuccessStatusCode)
-                {
-                    Console.WriteLine($"Status Code: {response.StatusCode}");
-                    Console.WriteLine($"Reason: {response.ReasonPhrase}");
-                    Console.WriteLine($"Content: {await response.Content.ReadAsStringAsync()}");
-                }
+            await WriteFailureAsync(response, cancellationToken).ConfigureAwait(false);
 #endif
-                return response.IsSuccessStatusCode;
-            }
+            return response.IsSuccessStatusCode;
         }
 
-        public async Task<string> GetAsync(string query, string coreName)
+        public async Task<string> GetAsync(string query, string coreName, CancellationToken cancellationToken = default)
         {
-            if (string.IsNullOrEmpty(coreName))
-            {
-                throw new ArgumentNullException("Solr core name is not registered. Please add core name");
-            }
-
-            if (string.IsNullOrEmpty(query))
-            {
-                throw new ArgumentNullException("Query cannot be null");
-            }
+            ArgumentException.ThrowIfNullOrEmpty(coreName);
+            ArgumentException.ThrowIfNullOrEmpty(query);
 
 #if DEBUG
             Console.WriteLine($"Query: {query}");
 #endif
-            
-            var httpClient = GetClient();
 
             var requestUri = $"solr/{coreName}/select{query}";
-            using (var response =
-                   await httpClient.GetAsync(requestUri))
-            {
+            using var response = await GetClient().GetAsync(requestUri, cancellationToken).ConfigureAwait(false);
 #if DEBUG
-                if (!response.IsSuccessStatusCode)
-                {
-                    Console.WriteLine($"Status Code: {response.StatusCode}");
-                    Console.WriteLine($"Reason: {response.ReasonPhrase}");
-                    Console.WriteLine($"Content: {await response.Content.ReadAsStringAsync()}");
-                }
+            await WriteFailureAsync(response, cancellationToken).ConfigureAwait(false);
 #endif
-                if (response.IsSuccessStatusCode)
-                {
-                    return await response.Content.ReadAsStringAsync();
-                }
-
-                return string.Empty;
+            if (response.IsSuccessStatusCode)
+            {
+                return await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             }
+
+            return string.Empty;
         }
 
         private HttpClient GetClient()
         {
             return _factory.CreateClient("SolrCore");
         }
+
+#if DEBUG
+        private static async Task WriteFailureAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+        {
+            if (response.IsSuccessStatusCode)
+            {
+                return;
+            }
+
+            Console.WriteLine($"Status Code: {response.StatusCode}");
+            Console.WriteLine($"Reason: {response.ReasonPhrase}");
+            Console.WriteLine($"Content: {await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false)}");
+        }
+#endif
     }
 }

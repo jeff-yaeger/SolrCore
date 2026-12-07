@@ -22,7 +22,7 @@ namespace SolrCore.QueryBuilder
                 var newQuery = _query;
                 foreach (var defaultQuery in dto.DefaultQueries)
                 {
-                    newQuery = defaultQuery.OperatorEnum == QOperatorEnum.And ? newQuery.And(defaultQuery.Query) : newQuery.Or(defaultQuery.Query);
+                    newQuery = defaultQuery.Operator == QueryOperator.And ? newQuery.And(defaultQuery.Query) : newQuery.Or(defaultQuery.Query);
                 }
 
                 newQuery.Build(dto);

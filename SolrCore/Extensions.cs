@@ -1,25 +1,28 @@
 namespace SolrCore
 {
     using System;
+    using System.Globalization;
     using Connection;
-    using EntityDefaults;
+    using Interceptors;
     using Microsoft.Extensions.DependencyInjection;
+    using Microsoft.Extensions.DependencyInjection.Extensions;
     using Repository;
     using Serializer;
 
     public static class Extensions
     {
-        public static IServiceCollection AddSolrCore<TKey, T>(this IServiceCollection serviceCollection, string coreName, bool useOverwriteProtection = true) where T : class where TKey : IEquatable<TKey>
+        public static IServiceCollection AddSolrCore<TKey, TEntity>(this IServiceCollection serviceCollection, string coreName, bool useOverwriteProtection = true) where TEntity : class where TKey : IEquatable<TKey>
         {
-            serviceCollection.AddSingleton<ISolrRepository<TKey, T>, SolrRepository<TKey, T>>();
-            SolrRepository<TKey, T>.SetCoreName(coreName);
-            SolrRepository<TKey, T>.SetOverwriteProtection(useOverwriteProtection);
+            serviceCollection.AddSingleton<ISolrRepository<TKey, TEntity>, SolrRepository<TKey, TEntity>>();
+            SolrRepository<TKey, TEntity>.SetCoreName(coreName);
+            SolrRepository<TKey, TEntity>.SetOverwriteProtection(useOverwriteProtection);
             return serviceCollection;
         }
 
-        public static IServiceCollection AddSolr(this IServiceCollection serviceCollection, Type serializer = null, Type setter = null)
+        public static IServiceCollection AddSolr(this IServiceCollection serviceCollection, Type? serializer = null)
         {
             serviceCollection.AddSingleton<ISolrConnection, SolrConnection>();
+            serviceCollection.TryAddSingleton<ISolrWriteInterceptor, DoNothingSolrWriteInterceptor>();
 
             if (serializer != null && typeof(ISolrSerializer).IsAssignableFrom(serializer))
             {
@@ -27,18 +30,9 @@ namespace SolrCore
             }
             else
             {
-                serviceCollection.AddSingleton<ISolrSerializer, SolrNewtonsoftJsonSerializer>();
+                serviceCollection.AddSingleton<ISolrSerializer, SolrSerializer>();
             }
 
-            if (setter != null && typeof(IEntitySetter).IsAssignableFrom(setter))
-            {
-                serviceCollection.AddSingleton(typeof(IEntitySetter), setter);
-            }
-            else
-            {
-                serviceCollection.AddSingleton<IEntitySetter, DoNothingEntitySetter>();
-            }
-            
             return serviceCollection;
         }
 
@@ -49,12 +43,13 @@ namespace SolrCore
 
         public static string ToSolrValue(this DateTime value)
         {
-            return value.ToString(Constants.SolrDateFormat);
+            var utcValue = value.Kind == DateTimeKind.Local ? value.ToUniversalTime() : value;
+            return utcValue.ToString(Constants.SolrDateFormat, CultureInfo.InvariantCulture);
         }
 
         public static string ToSolrValue(this DateTime? value)
         {
-            return value.HasValue ? value.Value.ToString(Constants.SolrDateFormat) : string.Empty;
+            return value.HasValue ? value.Value.ToSolrValue() : string.Empty;
         }
     }
 }

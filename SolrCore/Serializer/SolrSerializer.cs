@@ -1,7 +1,9 @@
 namespace SolrCore.Serializer
 {
     using System.Linq;
+    using System.Text.Encodings.Web;
     using System.Text.Json;
+    using System.Text.Json.Serialization;
     using System.Text.Json.Serialization.Metadata;
     using Models;
 
@@ -9,6 +11,10 @@ namespace SolrCore.Serializer
     {
         private readonly JsonSerializerOptions _options = new JsonSerializerOptions
         {
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            PropertyNameCaseInsensitive = true,
+            Converters = { new SolrUpdateConverter(), new SolrDateTimeConverter() },
             TypeInfoResolver = new DefaultJsonTypeInfoResolver
             {
                 Modifiers = { ChangeToSolrName }
@@ -20,7 +26,7 @@ namespace SolrCore.Serializer
             return JsonSerializer.Serialize(value, _options);
         }
 
-        public TValue Deserialize<TValue>(string json)
+        public TValue? Deserialize<TValue>(string json)
         {
             return JsonSerializer.Deserialize<TValue>(json, _options);
         }

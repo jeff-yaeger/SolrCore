@@ -5,15 +5,15 @@ namespace SolrCore.QueryBuilder
 
     public class QueryBuilder : Query
     {
-        private readonly FL _fields;
+        private readonly FL? _fields;
         private readonly IList<FQ> _filterQueries = new List<FQ>();
         private readonly Indent _indent;
-        private readonly QOperator _operator;
+        private readonly QOperator? _operator;
         private readonly IList<IQuery> _queries = new List<IQuery>();
         private readonly Q _query;
         private readonly Rows _rows;
-        private readonly Sort _sort;
-        private readonly Start _start;
+        private readonly Sort? _sort;
+        private readonly Start? _start;
 
         public QueryBuilder(params IQuery[] queries)
         {
@@ -111,7 +111,7 @@ namespace SolrCore.QueryBuilder
             }
         }
 
-        private static void Add(IBuilder builder, Builder dto)
+        private static void Add(IBuilder? builder, Builder dto)
         {
             if (builder == null)
             {
