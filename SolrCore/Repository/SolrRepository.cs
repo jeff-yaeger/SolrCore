@@ -115,7 +115,7 @@ namespace SolrCore.Repository
         {
             if (IsDeletedByUpdate<TDelete>())
             {
-                var parentDocuments = new ParentWhich(minusNestPath: new MinusNestPath(new Path()));
+                var parentDocuments = new ParentWhich(minusNestPath: new MinusNestPath(new NestPath()));
                 var ids = await GetIdsAsync(parentDocuments, cancellationToken).ConfigureAwait(false);
                 await DeleteByUpdateAsync<TDelete>(ids, commit, cancellationToken).ConfigureAwait(false);
                 return;

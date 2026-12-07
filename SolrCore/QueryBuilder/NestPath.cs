@@ -2,12 +2,12 @@ namespace SolrCore.QueryBuilder
 {
     using System;
 
-    public class Path : Query
+    public class NestPath : Query
     {
         private NestPathStyle _nestPathStyle = NestPathStyle.Plus;
         private string[] _paths;
 
-        public Path(params string[] paths)
+        public NestPath(params string[] paths)
         {
             _paths = paths;
         }
