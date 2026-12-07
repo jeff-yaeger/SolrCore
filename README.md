@@ -1,1 +1,241 @@
 # SolrCore
+
+A lightweight Apache Solr client for .NET 8, 9, 10 and 11. It talks to Solr in JSON only and plugs into the normal .NET dependency injection setup.
+
+- NuGet: [Ebasoft.SolrCore](https://www.nuget.org/packages/Ebasoft.SolrCore)
+- Optional add-on: [Ebasoft.SolrCore.EntityDefaults](https://www.nuget.org/packages/Ebasoft.SolrCore.EntityDefaults)
+- Tested against Solr 9.11 and 10.1
+
+## Why SolrCore
+
+SolrNet is the most used Solr client for .NET, and it's a solid library. I wanted something smaller that was easier to set up, so I wrote SolrCore.
+
+- **JSON only.** Requests and responses are JSON, handled by System.Text.Json.
+- **Normal .NET setup.** One AddSolrCore call, then a repository for each core that you inject where you need it.
+- **Built for the features I use most.** Nested documents, atomic updates and soft deletes are built in.
+- **Small.** It only depends on a few Microsoft.Extensions packages.
+
+If you need everything Solr can do today, like facets or highlighting, SolrNet covers more. Those features are on the list for SolrCore. See "What's supported" below.
+
+## Quick start
+
+Start Solr with a core named items:
+
+```
+docker run -d -p 8983:8983 solr:9 solr-precreate items
+```
+
+Describe your document. SolrFieldName maps each property to a Solr field. The endings like _s and _d come from Solr's default schema, where they mean string and double.
+
+```csharp
+public class Item : SolrEntity<Item>, ISolrDocument<string>
+{
+    [SolrFieldName("id")]
+    public string Id { get; set; } = Guid.NewGuid().ToString();
+
+    [SolrFieldName("name_s")]
+    public string? Name { get; set; }
+
+    [SolrFieldName("price_d")]
+    public double? Price { get; set; }
+}
+```
+
+Register it in Program.cs:
+
+```csharp
+builder.Services.AddSolrCore(options => options.BaseAddress = new Uri("http://localhost:8983/"))
+    .AddSolrRepository<string, Item>("items");
+```
+
+Then inject ISolrRepository<string, Item> and use it:
+
+```csharp
+await _items.AddAsync(new Item { Name = "Bike", Price = 120 });
+
+var query = new QueryBuilder(
+    new Q(new ByField(nameof(Item.Name), "Bike")),
+    new Rows(10));
+
+var response = await _items.GetAsync(query);
+var bikes = response.Response.Docs;
+```
+
+New documents show up in searches within about a second. See "Commits" if you need them sooner.
+
+## Querying
+
+Use your property names in queries and SolrCore turns them into Solr field names. Values are escaped, so user input can't change the query.
+
+```csharp
+var query = new QueryBuilder(
+    new Q(new ByField(nameof(Item.Name), "Bike").Or(new ByField(nameof(Item.Name), "Scooter"))),
+    new FQ(new ByRange(nameof(Item.Price), 50, 500)),
+    new FL(new Fields(nameof(Item.Name), nameof(Item.Price))),
+    new Sort(nameof(Item.Price), SortDirection.Desc),
+    new Start(0),
+    new Rows(20));
+```
+
+- Q is the main query, FQ is a filter, FL picks the fields to return, and Sort, Start and Rows handle ordering and paging.
+- Combine queries with And, Or, Not and Boost, or with the &, | and ! operators.
+- ByRange takes numbers, dates or Solr date math like "NOW-2DAYS". A null bound is open, so `new ByRange(nameof(Item.Price), null, 100)` means 100 or less.
+- For wildcards or your own Solr syntax, use Raw. Raw is sent exactly as written and is not escaped, so never put user input in it.
+
+```csharp
+var startsWithBik = new Raw("name_s:Bik*");
+```
+
+## Updating
+
+Atomic updates change single fields and leave the rest of the document alone. Make a class with IUpdate properties for the fields you want to change. Fields left null aren't sent.
+
+```csharp
+public class ItemUpdate
+{
+    [SolrFieldName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [SolrFieldName("name_s")]
+    public IUpdate? Name { get; set; }
+
+    [SolrFieldName("price_d")]
+    public IUpdate? Price { get; set; }
+}
+
+await _items.UpdateAsync(new ItemUpdate { Id = id, Price = new Set(99.0) });
+```
+
+The updates are Set, Add, AddDistinct, Remove and Increment.
+
+## Deleting and soft deletes
+
+DeleteAsync<Item>(id) removes the document from Solr, along with any nested documents under it.
+
+If you'd rather keep deleted documents around, use a soft delete. Add ISolrSoftDelete and an Active field, and call SetStandardDefaults in a static constructor so searches only return active documents.
+
+```csharp
+public class Product : SolrEntity<Product>, ISolrDocument<string>, ISolrSoftDelete
+{
+    static Product()
+    {
+        SetStandardDefaults();
+    }
+
+    [SolrFieldName("id")]
+    public string Id { get; set; } = Guid.NewGuid().ToString();
+
+    [SolrFieldName("active_b")]
+    public bool Active { get; set; }
+}
+```
+
+- Adding a product sets Active to true.
+- Deleting a product only sets Active to false. The rest of the document is kept.
+- To search everything, including deleted products, pass ignoreDefaultQueries: true to GetAsync.
+
+If deleting needs to change more than Active, like who deleted it and when, make an update class that implements ISolrDeleteAsUpdate and fill it in with a write interceptor. The EntityDefaults add-on does this for you.
+
+## Commits
+
+By default, writes ask Solr to commit within one second. That's cheap, and Solr batches commits together. You can change it on a single call or for a whole repository:
+
+```csharp
+await _items.AddAsync(item, SolrCommit.Soft);
+
+builder.Services.AddSolrCore(options => options.BaseAddress = new Uri("http://localhost:8983/"))
+    .AddSolrRepository<string, Item>(options =>
+    {
+        options.CoreName = "items";
+        options.DefaultCommit = SolrCommit.Soft;
+    });
+```
+
+The choices are None, Soft, Hard and Within(time). Soft makes a document searchable right away. Hard also writes it to disk, which is slower.
+
+## Errors
+
+If Solr rejects a request, SolrCore throws a SolrException. It has the status code, the request path and Solr's own error message, so you can see what went wrong without digging through Solr's logs.
+
+```csharp
+catch (SolrException exception)
+{
+    _logger.LogWarning("Solr said {StatusCode}: {Message}", exception.StatusCode, exception.SolrMessage);
+}
+```
+
+## Nested documents
+
+A property that holds another document, or a list of them, is saved as nested documents in Solr. For example, give Item a list of parts:
+
+```csharp
+[SolrFieldName("parts")]
+public List<Part>? Parts { get; set; }
+```
+
+ParentWhich finds parents by their children. This finds items with a part that costs 100 or more:
+
+```csharp
+var parentsWithExpensiveParts = new QueryBuilder(
+    new Q(new ParentWhich(
+        minusNestPath: new MinusNestPath(new NestPath()),
+        plusNestPath: new PlusNestPath(
+            new NestPath(Item.Translations[nameof(Item.Parts)]),
+            new ByRange<Part>(nameof(Part.Price), 100, null)))));
+
+var response = await _items.GetAsync(parentsWithExpensiveParts, ignoreDefaultQueries: true);
+```
+
+## More setup options
+
+- **The same type in two cores.** Register the second one with a key, then inject it with `[FromKeyedServices("archive")]`.
+
+  ```csharp
+  .AddSolrRepository<string, Item>("archive", options => options.CoreName = "items_archive")
+  ```
+
+- **A second Solr server.** Give it a name and add its repositories to it.
+
+  ```csharp
+  builder.Services.AddSolrCore("reporting", options => options.BaseAddress = new Uri("http://reports:8983/"))
+      .AddSolrRepository<string, Report>("reports");
+  ```
+
+- **Settings from appsettings.json.** `AddSolrCore(options => builder.Configuration.GetSection("Solr").Bind(options))`
+- **Authentication, retries or other HTTP settings.** Each server has its own HttpClient, which you can reach through `.HttpClient` on the builder.
+- **Your own serializer or write hook.** Use `.UseSerializer<T>()` and `.UseWriteInterceptor<T>()`.
+- **Created and updated values.** The Ebasoft.SolrCore.EntityDefaults add-on runs an EbaSoft.EntityDefaults entity setter before every write: `.AddEntityDefaults<EntitySetter>()`.
+- **Overwrite protection.** If you want SolrCore to give new documents an id that isn't already in Solr, implement ISolrId and set UseOverwriteProtection = true on the repository. It costs an extra query on every add, so it's off by default.
+
+## What's supported
+
+Supported now:
+
+- Adding, querying, atomic updates and deleting
+- Soft deletes
+- Nested documents and ParentWhich queries
+- Several cores and several Solr servers in one app
+- Solr 9 and Solr 10, in standalone (user-managed) mode
+
+Not supported yet:
+
+- Facets
+- Highlighting
+- Cursor paging for very large result sets
+- Grouping
+- Vector search
+- SolrCloud collections. They may already work, since the URLs are the same, but they haven't been tested.
+
+## Versions
+
+The package's major version matches the newest .NET it supports. Version 11 supports .NET 8, 9, 10 and 11. If you're on .NET Framework or .NET Standard, use version 8.0.0.
+
+The changelog is in [SolrCore/README.md](SolrCore/README.md).
+
+## Working on SolrCore
+
+- Start Solr with `docker compose up -d`. Use `SOLR_VERSION=10 docker compose up -d` for Solr 10.
+- Run the tests with `dotnet test`. The integration tests are skipped if Solr isn't running.
+- Building for .NET 11 needs the .NET 11 SDK. Without it, set LibraryTargetFrameworks to `net8.0;net9.0;net10.0`.
+- Code style is in CODING_STYLE.md, writing style is in WRITING_STYLE.md, and the roadmap is in PLAN.md.
+- The SolrCoreWeb project is a small sample app that uses the test and other_test cores from the Docker setup.
