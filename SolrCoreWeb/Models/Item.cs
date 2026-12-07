@@ -3,7 +3,7 @@ namespace SolrCoreWeb.Models
     using EntityModels;
     using SolrCore.Models;
 
-    public class Item : SolrEntity<Item>, IName, ICreated<string>, ILastUpdated<string>, ISolrId<string>, ISoftDelete, ISolrSoftDelete
+    public class Item : SolrEntity<Item>, IName, ICreated<string?>, ILastUpdated<string?>, ISolrId<string>, ISoftDelete, ISolrSoftDelete
     {
         static Item()
         {
@@ -50,7 +50,7 @@ namespace SolrCoreWeb.Models
         public string? LastUpdatedUserId { get; set; }
 
         [SolrFieldName("name_s")]
-        public string Name { get; set; }
+        public string Name { get; set; } = string.Empty;
 
         [SolrFieldName("active_b")]
         public bool Active { get; set; }

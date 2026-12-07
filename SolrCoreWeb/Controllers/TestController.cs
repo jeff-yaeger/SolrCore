@@ -49,9 +49,9 @@ namespace SolrCoreWeb.Controllers
         {
             var query = new QueryBuilder(
                 new Q(new ParentWhich(
-                        minusNestPath: new MinusNestPath(new Path()),
+                        minusNestPath: new MinusNestPath(new NestPath()),
                         plusNestPath: new PlusNestPath(
-                            new Path(Item.Translations[nameof(Item.Child)]),
+                            new NestPath(Item.Translations[nameof(Item.Child)]),
                             new ByRange<SolrChild>(nameof(SolrChild.Price), "15", "100"))
                     )
                 )
@@ -67,9 +67,9 @@ namespace SolrCoreWeb.Controllers
         {
             var query = new QueryBuilder(
                 new Q(new ChildOf(
-                        minusNestPath: new MinusNestPath(new Path(Item.Translations[nameof(Item.Children)])),
+                        minusNestPath: new MinusNestPath(new NestPath(Item.Translations[nameof(Item.Children)])),
                         plusNestPath: new PlusNestPath(
-                            new Path(Item.Translations[nameof(Item.Children)]),
+                            new NestPath(Item.Translations[nameof(Item.Children)]),
                             new ByRange<SolrChild2>(nameof(SolrChild2.Price), "0", "30"))
                     )
                 )

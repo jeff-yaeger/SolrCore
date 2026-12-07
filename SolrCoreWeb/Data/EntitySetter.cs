@@ -54,15 +54,15 @@ namespace SolrCoreWeb.Data
             await Task.Run(() => SetRange(entities));
         }
 
-        private static IDefaultEntitySetter[] GetDefaultDataSetters(string id)
+        private static IDefaultEntitySetter[] GetDefaultDataSetters(string? id)
         {
             var defaultDataSetters = new IDefaultEntitySetter[]
             {
                 new SoftDeleteSetter(),
                 new CreateDateSetter(),
-                new CreatedUserIdSetter<string>(id),
+                new CreatedUserIdSetter<string?>(id),
                 new LastUpdateDateSetter(),
-                new LastUpdatedUserIdSetter<string>(id),
+                new LastUpdatedUserIdSetter<string?>(id),
                 new NormalizeNameSetter()
             };
             return defaultDataSetters;
