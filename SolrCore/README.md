@@ -3,13 +3,22 @@
 A lightweight Apache Solr client for .NET 8, 9, 10 and 11 that speaks JSON only.
 
 ```csharp
-builder.Services.AddHttpClient("SolrCore", httpClient => { httpClient.BaseAddress = new Uri("http://localhost:8983/"); });
-
-builder.Services.AddSolrCore<string, Item>("items")
-    .AddSolr();
+builder.Services.AddSolrCore(options => options.BaseAddress = new Uri("http://localhost:8983/"))
+    .AddSolrRepository<string, Item>("items")
+    .AddSolrRepository<string, Order>(options =>
+    {
+        options.CoreName = "orders";
+        options.DefaultCommit = SolrCommit.Soft;
+    });
 ```
 
-Use `AddSolr(typeof(YourSerializer))` to replace the built-in System.Text.Json serializer. To fill in created and updated values before every write, add [Ebasoft.SolrCore.EntityDefaults](https://www.nuget.org/packages/Ebasoft.SolrCore.EntityDefaults).
+Inject `ISolrRepository<string, Item>` wherever you need it.
+
+- **Same type, second core:** `.AddSolrRepository<string, Item>("archive", options => options.CoreName = "items_archive")`, then inject it with `[FromKeyedServices("archive")]`.
+- **Second Solr server:** `builder.Services.AddSolrCore("reporting", options => options.BaseAddress = ...)` and add its repositories to that builder.
+- **Authentication or retries:** add handlers to the server's `HttpClient`, for example `.HttpClient.AddHttpMessageHandler<YourHandler>()`.
+- **Your own serializer or write hook:** `.UseSerializer<YourSerializer>()` and `.UseWriteInterceptor<YourInterceptor>()`.
+- **Created and updated values:** to fill these in before every write, add [Ebasoft.SolrCore.EntityDefaults](https://www.nuget.org/packages/Ebasoft.SolrCore.EntityDefaults).
 
 Check out https://github.com/jeff-yaeger/SolrCore to see how the sample project is set up.
 
@@ -25,7 +34,9 @@ Uses System.Text.Json. Newtonsoft is no longer a dependency, and atomic updates 
 
 Dates are written in UTC on a 24-hour clock with milliseconds. Before this, 1 PM was sent to Solr as 01.
 
-Removed the EbaSoft.EntityDefaults dependency. Install Ebasoft.SolrCore.EntityDefaults and call AddSolrEntityDefaults<YourSetter>() in place of AddSolr(setter: typeof(YourSetter)).
+New setup: AddSolrCore(options => ...) followed by AddSolrRepository<TKey, TEntity>(...) for each core replaces AddHttpClient("SolrCore", ...), AddSolrCore<TKey, TEntity>(coreName) and AddSolr(). Each repository has its own options (core name, overwrite protection, default commit). The same type can be registered for several cores with a service key, and an app can talk to several Solr servers.
+
+Removed the EbaSoft.EntityDefaults dependency. Install Ebasoft.SolrCore.EntityDefaults and call .AddEntityDefaults<YourSetter>() on the builder in place of AddSolr(setter: typeof(YourSetter)).
 
 Added ISolrWriteInterceptor, which runs before every add, update and delete.
 
@@ -39,9 +50,9 @@ Every repository method takes an optional CancellationToken.
 
 Failed requests throw SolrException with the status code, the request path and Solr's own error message. Add, update and delete methods return Task instead of Task<bool>, and queries no longer return an empty result when Solr fails.
 
-The bool commit parameter is replaced by SolrCommit: None, Soft, Hard or Within(TimeSpan). The default is Within(1 second). It used to be a hard commit on every write.
+The bool commit parameter is replaced by SolrCommit: None, Soft, Hard or Within(TimeSpan). The default is Within(1 second) and can be changed per repository. It used to be a hard commit on every write.
 
-Overwrite protection is off by default. Pass useOverwriteProtection: true to AddSolrCore if you rely on it to generate ids.
+Overwrite protection is off by default. Set UseOverwriteProtection = true in the repository's options if you rely on it to generate ids.
 
 Values in ByField and ByRange are escaped, so user input can no longer change the query. Use the new Raw query for wildcards or your own Solr syntax. Range bounds are quoted, a null or "*" bound is open, and ByRange accepts numbers and dates as well as strings.
 

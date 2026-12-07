@@ -2,38 +2,55 @@ namespace SolrCore
 {
     using System;
     using System.Globalization;
+    using System.Linq;
+    using System.Net.Http;
     using Connection;
     using Interceptors;
     using Microsoft.Extensions.DependencyInjection;
     using Microsoft.Extensions.DependencyInjection.Extensions;
-    using Repository;
+    using Microsoft.Extensions.Logging;
     using Serializer;
 
     public static class Extensions
     {
-        public static IServiceCollection AddSolrCore<TKey, TEntity>(this IServiceCollection serviceCollection, string coreName, bool useOverwriteProtection = false) where TEntity : class where TKey : IEquatable<TKey>
+        public static SolrCoreBuilder AddSolrCore(this IServiceCollection serviceCollection, Action<SolrServerOptions> configure)
         {
-            serviceCollection.AddSingleton<ISolrRepository<TKey, TEntity>, SolrRepository<TKey, TEntity>>();
-            SolrRepository<TKey, TEntity>.SetCoreName(coreName);
-            SolrRepository<TKey, TEntity>.SetOverwriteProtection(useOverwriteProtection);
-            return serviceCollection;
+            return serviceCollection.AddSolrCore(SolrCoreBuilder.DefaultServerName, configure);
         }
 
-        public static IServiceCollection AddSolr(this IServiceCollection serviceCollection, Type? serializer = null)
+        public static SolrCoreBuilder AddSolrCore(this IServiceCollection serviceCollection, string serverName, Action<SolrServerOptions> configure)
         {
-            serviceCollection.AddSingleton<ISolrConnection, SolrConnection>();
+            ArgumentNullException.ThrowIfNull(serviceCollection);
+            ArgumentException.ThrowIfNullOrEmpty(serverName);
+            ArgumentNullException.ThrowIfNull(configure);
+
+            var options = new SolrServerOptions();
+            configure(options);
+            var baseAddress = options.BaseAddress ?? throw new ArgumentException("SolrServerOptions.BaseAddress is required.", nameof(configure));
+
+            var serverAlreadyRegistered = serviceCollection.Any(descriptor => descriptor.IsKeyedService
+                && descriptor.ServiceType == typeof(ISolrConnection)
+                && Equals(descriptor.ServiceKey, serverName));
+            if (serverAlreadyRegistered)
+            {
+                throw new InvalidOperationException($"A Solr server named '{serverName}' is already registered.");
+            }
+
+            var httpClientName = $"SolrCore:{serverName}";
+            var httpClientBuilder = serviceCollection.AddHttpClient(httpClientName, httpClient =>
+            {
+                httpClient.BaseAddress = WithTrailingSlash(baseAddress);
+                httpClient.Timeout = options.Timeout;
+            });
+
+            serviceCollection.AddKeyedSingleton<ISolrConnection>(serverName, (provider, _) => new SolrConnection(
+                provider.GetRequiredService<IHttpClientFactory>(),
+                httpClientName,
+                provider.GetService<ILogger<SolrConnection>>()));
+            serviceCollection.TryAddSingleton<ISolrSerializer, SolrSerializer>();
             serviceCollection.TryAddSingleton<ISolrWriteInterceptor, DoNothingSolrWriteInterceptor>();
 
-            if (serializer != null && typeof(ISolrSerializer).IsAssignableFrom(serializer))
-            {
-                serviceCollection.AddSingleton(typeof(ISolrSerializer), serializer);
-            }
-            else
-            {
-                serviceCollection.AddSingleton<ISolrSerializer, SolrSerializer>();
-            }
-
-            return serviceCollection;
+            return new SolrCoreBuilder(serviceCollection, serverName, httpClientBuilder);
         }
 
         public static string ToSolrValue(this bool value)
@@ -50,6 +67,11 @@ namespace SolrCore
         public static string ToSolrValue(this DateTime? value)
         {
             return value.HasValue ? value.Value.ToSolrValue() : string.Empty;
+        }
+
+        private static Uri WithTrailingSlash(Uri baseAddress)
+        {
+            return baseAddress.AbsoluteUri.EndsWith('/') ? baseAddress : new Uri(baseAddress.AbsoluteUri + "/");
         }
     }
 }

@@ -13,15 +13,17 @@ namespace SolrCore.Connection
 
     public class SolrConnection : ISolrConnection
     {
-        public const string HttpClientName = "SolrCore";
         private const int MaximumErrorLength = 1000;
 
         private readonly IHttpClientFactory _factory;
+        private readonly string _httpClientName;
         private readonly ILogger<SolrConnection> _logger;
 
-        public SolrConnection(IHttpClientFactory factory, ILogger<SolrConnection>? logger = null)
+        public SolrConnection(IHttpClientFactory factory, string httpClientName, ILogger<SolrConnection>? logger = null)
         {
+            ArgumentException.ThrowIfNullOrEmpty(httpClientName);
             _factory = factory;
+            _httpClientName = httpClientName;
             _logger = logger ?? NullLogger<SolrConnection>.Instance;
         }
 
@@ -107,7 +109,7 @@ namespace SolrCore.Connection
 
         private HttpClient GetClient()
         {
-            return _factory.CreateClient(HttpClientName);
+            return _factory.CreateClient(_httpClientName);
         }
     }
 }
