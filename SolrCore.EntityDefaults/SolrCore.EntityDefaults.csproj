@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFrameworks>$(LibraryTargetFrameworks)</TargetFrameworks>
+        <PackageId>Ebasoft.SolrCore.EntityDefaults</PackageId>
+        <Description>Connects EbaSoft.EntityDefaults entity setters to Ebasoft.SolrCore, so created and updated values are filled in before every write to Solr.</Description>
+        <PackageReadmeFile>README.md</PackageReadmeFile>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="EbaSoft.EntityDefaults" Version="1.0.5" />
+        <None Include="README.md" Pack="true" PackagePath="\" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\SolrCore\SolrCore.csproj" />
+    </ItemGroup>
+
+</Project>

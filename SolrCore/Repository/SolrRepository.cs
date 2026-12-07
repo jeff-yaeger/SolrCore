@@ -3,170 +3,119 @@ namespace SolrCore.Repository
     using System;
     using System.Collections.Generic;
     using System.Linq;
+    using System.Threading;
     using System.Threading.Tasks;
     using Connection;
-    using EntityDefaults;
-    using EntityModels;
+    using Interceptors;
     using Models;
     using Query;
     using QueryBuilder;
     using Serializer;
 
-    public class SolrRepository<TKey, T> : ISolrRepository<TKey, T> where T : class where TKey : IEquatable<TKey>
+    public class SolrRepository<TKey, TEntity> : ISolrRepository<TKey, TEntity> where TEntity : class where TKey : IEquatable<TKey>
     {
-        private static string _coreName;
+        private const string IdField = "id";
+        private static string _coreName = string.Empty;
         private static bool _useOverwriteProtection;
-        private readonly IEntitySetter _entitySetter;
         private readonly ISolrSerializer _serializer;
         private readonly ISolrConnection _solrConnection;
+        private readonly ISolrWriteInterceptor _writeInterceptor;
 
         public SolrRepository(ISolrConnection solrConnection,
             ISolrSerializer serializer,
-            IEntitySetter entitySetter)
+            ISolrWriteInterceptor writeInterceptor)
         {
             _solrConnection = solrConnection;
             _serializer = serializer;
-            _entitySetter = entitySetter;
+            _writeInterceptor = writeInterceptor;
         }
 
-        public async Task<bool> AddAsync(T item, bool commit = true)
+        public async Task<bool> AddAsync(TEntity item, bool commit = true, CancellationToken cancellationToken = default)
         {
-            _entitySetter.Set(new EntityTransaction { Entity = item, State = TransactionState.Add });
+            return await AddRangeAsync(new[] { item }, commit, cancellationToken).ConfigureAwait(false);
+        }
 
-            if (_useOverwriteProtection && item is ISolrId<TKey> solrIdItem)
+        public async Task<bool> AddRangeAsync(IEnumerable<TEntity> items, bool commit = true, CancellationToken cancellationToken = default)
+        {
+            var documents = items.ToArray();
+            Activate(documents);
+            await _writeInterceptor.BeforeWriteAsync(documents, SolrWriteAction.Add, cancellationToken).ConfigureAwait(false);
+
+            if (_useOverwriteProtection && documents is IEnumerable<ISolrId<TKey>> solrIdDocuments)
             {
-                await ConfirmIdNotInUse(solrIdItem);
+                await ConfirmIdsNotInUseAsync(solrIdDocuments.ToArray(), cancellationToken).ConfigureAwait(false);
             }
 
-            return await _solrConnection.PostAsync(_serializer.Serialize(new[] { item }), _coreName, commit);
+            return await PostDocumentsAsync(documents, commit, cancellationToken).ConfigureAwait(false);
         }
 
-        public async Task<bool> AddRangeAsync(IEnumerable<T> items, bool commit = true)
+        public async Task<SolrResponse<TEntity>> GetAsync(IQuery query, bool ignoreDefaultQueries = false, CancellationToken cancellationToken = default)
         {
-            _entitySetter.SetRange(items.Select(entity =>
-                new EntityTransaction
-                {
-                    Entity = entity,
-                    State = TransactionState.Add
-                }));
-
-            if (_useOverwriteProtection && items is IEnumerable<ISolrId<TKey>> solrIdItems)
-            {
-                await ConfirmIdsNotInUse(solrIdItems);
-            }
-
-            return await _solrConnection.PostAsync(_serializer.Serialize(items), _coreName, commit);
+            return await GetAsync<TEntity>(query, CreateBuilder(ignoreDefaultQueries), cancellationToken).ConfigureAwait(false);
         }
 
-        public async Task<bool> UpdateAsync(T item, bool commit = true)
+        public async Task<SolrResponse<TResult>> GetAsync<TResult>(IQuery query, bool ignoreDefaultQueries = false, CancellationToken cancellationToken = default) where TResult : class
         {
-            return await UpdateAsync<T>(item, commit);
-        }
-        
-        public async Task<bool> UpdateAsync<TUpdate>(TUpdate item, bool commit = true) where TUpdate : class
-        {
-            _entitySetter.Set(new EntityTransaction { Entity = item, State = TransactionState.Update });
-            return await _solrConnection.PostAsync(_serializer.Serialize(new[] { item }), _coreName, commit);
-        }
-
-        public async Task<bool> UpdateRangeAsync(IEnumerable<T> items, bool commit = true)
-        {
-            return await UpdateRangeAsync<T>(items, commit);
-        }
-        
-        public async Task<bool> UpdateRangeAsync<TUpdate>(IEnumerable<TUpdate> items, bool commit = true) where TUpdate : class        
-        {
-            _entitySetter.SetRange(items.Select(entity =>
-                new EntityTransaction
-                {
-                    Entity = entity,
-                    State = TransactionState.Update
-                }));
-
-            return await _solrConnection.PostAsync(_serializer.Serialize(items), _coreName, commit);
-        }
-
-        public async Task<SolrResponse<T>> GetAsync(IQuery query, bool ignoreDefaultQueries = false)
-        {
-            return await GetAsync<T>(query, new Builder(SolrEntity<T>.Translations, SolrEntity<T>.DefaultQueries, ignoreDefaultQueries));
-        }
-
-        public async Task<SolrResponse<TResult>> GetAsync<TResult>(IQuery query, bool ignoreDefaultQueries = false) where TResult : class
-        {
-            var builder = typeof(SolrEntity<>).IsAssignableFrom(typeof(TResult)) 
-                ? new Builder(SolrEntity<T>.Translations, SolrEntity<T>.DefaultQueries, ignoreDefaultQueries) 
+            var builder = typeof(SolrEntity<>).IsAssignableFrom(typeof(TResult))
+                ? CreateBuilder(ignoreDefaultQueries)
                 : new Builder(ignoreDefaultQueries: ignoreDefaultQueries);
-            
-            return await GetAsync<TResult>(query, builder);
+
+            return await GetAsync<TResult>(query, builder, cancellationToken).ConfigureAwait(false);
         }
 
-        public async Task<bool> DeleteAllAsync<TDelete>(bool commit = true) where TDelete : SolrEntity<TDelete>, IEntity<TKey>
+        public async Task<bool> UpdateAsync(TEntity item, bool commit = true, CancellationToken cancellationToken = default)
         {
-            if (typeof(ISoftDelete).IsAssignableFrom(typeof(TDelete)) || typeof(IOnDelete<TKey>).IsAssignableFrom(typeof(TDelete)))
-            {
-                var queryBuilder = new QueryBuilder(
-                    new Q(new ParentWhich(minusNestPath: new MinusNestPath(new Path()))),
-                    new FL(new Fields("id")));
-            
-                var rendered = queryBuilder.Render(new Builder(SolrEntity<TDelete>.Translations, SolrEntity<TDelete>.DefaultQueries));
-                var responseContent = await _solrConnection.GetAsync(rendered, _coreName);
-                var response = _serializer.Deserialize<SolrResponse<TDelete>>(responseContent);
-            
-                _entitySetter.SetRange(response.Response.Docs.Select(entity =>
-                    new EntityTransaction
-                    {
-                        Entity = entity,
-                        State = TransactionState.Delete
-                    }));
-                
-                return await _solrConnection.PostAsync(_serializer.Serialize(response.Response.Docs), _coreName, commit);
-            }
-
-            var serialize = GetDeleteQuery("*:*");
-            return await _solrConnection.PostAsync(serialize, _coreName, commit);
+            return await UpdateRangeAsync<TEntity>(new[] { item }, commit, cancellationToken).ConfigureAwait(false);
         }
 
-        public async Task<bool> DeleteAsync<TDelete>(TKey id, bool commit = true) where TDelete : class, IEntity<TKey>, new()
+        public async Task<bool> UpdateAsync<TUpdate>(TUpdate item, bool commit = true, CancellationToken cancellationToken = default) where TUpdate : class
         {
-            if (typeof(ISoftDelete).IsAssignableFrom(typeof(TDelete)) || typeof(IOnDelete<TKey>).IsAssignableFrom(typeof(TDelete)))
-            {
-                var delete = new TDelete
-                {
-                    Id = id
-                };
-
-                _entitySetter.Set(new EntityTransaction { Entity = delete, State = TransactionState.Delete });
-                return await _solrConnection.PostAsync(_serializer.Serialize(new[] { delete }), _coreName, commit);
-            }
-
-            var serialize = GetDeleteQuery(new ByField("id", id).Render(new Builder(SolrEntity<T>.Translations, SolrEntity<T>.DefaultQueries)));
-            return await _solrConnection.PostAsync(serialize, _coreName, commit);
+            return await UpdateRangeAsync<TUpdate>(new[] { item }, commit, cancellationToken).ConfigureAwait(false);
         }
 
-        public async Task<bool> DeleteAsync<TDelete>(Query query, bool commit = true) where TDelete : SolrEntity<TDelete>, IEntity<TKey>
+        public async Task<bool> UpdateRangeAsync(IEnumerable<TEntity> items, bool commit = true, CancellationToken cancellationToken = default)
         {
-            if (typeof(ISoftDelete).IsAssignableFrom(typeof(TDelete)) || typeof(IOnDelete<TKey>).IsAssignableFrom(typeof(TDelete)))
+            return await UpdateRangeAsync<TEntity>(items, commit, cancellationToken).ConfigureAwait(false);
+        }
+
+        public async Task<bool> UpdateRangeAsync<TUpdate>(IEnumerable<TUpdate> items, bool commit = true, CancellationToken cancellationToken = default) where TUpdate : class
+        {
+            return await WriteAsync(items.ToArray(), SolrWriteAction.Update, commit, cancellationToken).ConfigureAwait(false);
+        }
+
+        public async Task<bool> DeleteAsync<TDelete>(TKey id, bool commit = true, CancellationToken cancellationToken = default) where TDelete : class, ISolrDocument<TKey>, new()
+        {
+            if (IsDeletedByUpdate<TDelete>())
             {
-                var queryBuilder = new QueryBuilder(
-                    new Q(query),
-                    new FL(new Fields("id")));
-
-                var rendered = queryBuilder.Render(new Builder(SolrEntity<TDelete>.Translations, SolrEntity<TDelete>.DefaultQueries));
-                var responseContent = await _solrConnection.GetAsync(rendered, _coreName);
-                var response = _serializer.Deserialize<SolrResponse<TDelete>>(responseContent);
-
-                _entitySetter.SetRange(response.Response.Docs.Select(entity =>
-                    new EntityTransaction
-                    {
-                        Entity = entity,
-                        State = TransactionState.Delete
-                    }));
-
-                return await _solrConnection.PostAsync(_serializer.Serialize(response.Response.Docs), _coreName, commit);
+                return await DeleteByUpdateAsync<TDelete>(new[] { id }, commit, cancellationToken).ConfigureAwait(false);
             }
 
-            var serialize = GetDeleteQuery(query.Render(new Builder(SolrEntity<T>.Translations, SolrEntity<T>.DefaultQueries)));
-            return await _solrConnection.PostAsync(serialize, _coreName, commit);
+            var byId = new ByField(IdField, id);
+            byId.AddQuotes();
+            return await PostDeleteQueryAsync(byId.Render(CreateBuilder()), commit, cancellationToken).ConfigureAwait(false);
+        }
+
+        public async Task<bool> DeleteAsync<TDelete>(Query query, bool commit = true, CancellationToken cancellationToken = default) where TDelete : class, ISolrDocument<TKey>, new()
+        {
+            if (IsDeletedByUpdate<TDelete>())
+            {
+                var ids = await GetIdsAsync(query, cancellationToken).ConfigureAwait(false);
+                return await DeleteByUpdateAsync<TDelete>(ids, commit, cancellationToken).ConfigureAwait(false);
+            }
+
+            return await PostDeleteQueryAsync(query.Render(CreateBuilder()), commit, cancellationToken).ConfigureAwait(false);
+        }
+
+        public async Task<bool> DeleteAllAsync<TDelete>(bool commit = true, CancellationToken cancellationToken = default) where TDelete : class, ISolrDocument<TKey>, new()
+        {
+            if (IsDeletedByUpdate<TDelete>())
+            {
+                var parentDocuments = new ParentWhich(minusNestPath: new MinusNestPath(new Path()));
+                var ids = await GetIdsAsync(parentDocuments, cancellationToken).ConfigureAwait(false);
+                return await DeleteByUpdateAsync<TDelete>(ids, commit, cancellationToken).ConfigureAwait(false);
+            }
+
+            return await PostDeleteQueryAsync(new AllQuery().Render(CreateBuilder()), commit, cancellationToken).ConfigureAwait(false);
         }
 
         public static void SetCoreName(string coreName)
@@ -179,70 +128,113 @@ namespace SolrCore.Repository
             _useOverwriteProtection = useOverwriteProtection;
         }
 
-        private string GetDeleteQuery(string query)
+        private static Builder CreateBuilder(bool ignoreDefaultQueries = false)
         {
-            return _serializer.Serialize(new Delete
+            return new Builder(SolrEntity<TEntity>.Translations, SolrEntity<TEntity>.DefaultQueries, ignoreDefaultQueries);
+        }
+
+        private static void Activate(IEnumerable<TEntity> documents)
+        {
+            foreach (var softDeleteDocument in documents.OfType<ISolrSoftDelete>())
+            {
+                softDeleteDocument.Active = true;
+            }
+        }
+
+        private static bool IsDeletedByUpdate<TDelete>()
+        {
+            return typeof(ISolrDeleteAsUpdate).IsAssignableFrom(typeof(TDelete)) || typeof(ISolrSoftDelete).IsAssignableFrom(typeof(TDelete));
+        }
+
+        private async Task<bool> DeleteByUpdateAsync<TDelete>(IReadOnlyCollection<TKey> ids, bool commit, CancellationToken cancellationToken) where TDelete : class, ISolrDocument<TKey>, new()
+        {
+            if (typeof(ISolrDeleteAsUpdate).IsAssignableFrom(typeof(TDelete)))
+            {
+                var updates = ids.Select(id => new TDelete { Id = id }).ToArray();
+                return await WriteAsync(updates, SolrWriteAction.Delete, commit, cancellationToken).ConfigureAwait(false);
+            }
+
+            var activeFieldName = SolrEntity<TDelete>.GetFieldName(nameof(ISolrSoftDelete.Active));
+            var softDeletes = ids.Select(id => new Dictionary<string, object>
+            {
+                [IdField] = id,
+                [activeFieldName] = new Set(false)
+            }).ToArray();
+
+            return await WriteAsync(softDeletes, SolrWriteAction.Delete, commit, cancellationToken).ConfigureAwait(false);
+        }
+
+        private async Task<bool> WriteAsync<TDocument>(IReadOnlyCollection<TDocument> documents, SolrWriteAction action, bool commit, CancellationToken cancellationToken) where TDocument : class
+        {
+            await _writeInterceptor.BeforeWriteAsync(documents, action, cancellationToken).ConfigureAwait(false);
+            return await PostDocumentsAsync(documents, commit, cancellationToken).ConfigureAwait(false);
+        }
+
+        private async Task<bool> PostDocumentsAsync<TDocument>(IReadOnlyCollection<TDocument> documents, bool commit, CancellationToken cancellationToken)
+        {
+            return await _solrConnection.PostAsync(_serializer.Serialize(documents), _coreName, commit, cancellationToken).ConfigureAwait(false);
+        }
+
+        private async Task<bool> PostDeleteQueryAsync(string query, bool commit, CancellationToken cancellationToken)
+        {
+            var deleteQuery = _serializer.Serialize(new Delete
             {
                 Value = new DeleteQuery
                 {
                     Query = query
                 }
             });
+
+            return await _solrConnection.PostAsync(deleteQuery, _coreName, commit, cancellationToken).ConfigureAwait(false);
         }
 
-        private async Task<SolrResponse<TResult>> GetAsync<TResult>(IQuery query, Builder builder) where TResult : class
+        private async Task<SolrResponse<TResult>> GetAsync<TResult>(IQuery query, Builder builder, CancellationToken cancellationToken) where TResult : class
         {
             var rendered = query.Render(builder);
-            var responseContent = await _solrConnection.GetAsync(rendered, _coreName);
-            return string.IsNullOrEmpty(responseContent) ? new SolrResponse<TResult>() : _serializer.Deserialize<SolrResponse<TResult>>(responseContent);
-        }
-        
-        private async Task ConfirmIdNotInUse<TAdd>(TAdd item)where TAdd:ISolrId<TKey>
-        {
-            var idIsInUse = true;
-            while (idIsInUse)
+            var responseContent = await _solrConnection.GetAsync(rendered, _coreName, cancellationToken).ConfigureAwait(false);
+            if (string.IsNullOrEmpty(responseContent))
             {
-                item.NewId();
-                var query = new QueryBuilder(
-                    new Q(new ByField("id", item.Id)),
-                    new Rows(0));
+                return new SolrResponse<TResult>();
+            }
 
-                var result = await GetAsync(query);
-                idIsInUse = result.Response.NumFound > 0;
+            return _serializer.Deserialize<SolrResponse<TResult>>(responseContent) ?? new SolrResponse<TResult>();
+        }
+
+        private async Task<IReadOnlyCollection<TKey>> GetIdsAsync(Query query, CancellationToken cancellationToken)
+        {
+            var queryBuilder = new QueryBuilder(
+                new Q(query),
+                new FL(new Fields(IdField)));
+
+            var response = await GetAsync<IdResponse<TKey>>(queryBuilder, CreateBuilder(), cancellationToken).ConfigureAwait(false);
+            return response.Response.Docs.Select(document => document.Id).ToArray();
+        }
+
+        private async Task ConfirmIdsNotInUseAsync(IReadOnlyCollection<ISolrId<TKey>> documents, CancellationToken cancellationToken)
+        {
+            var documentsToRenew = documents;
+            while (documentsToRenew.Count > 0)
+            {
+                foreach (var document in documentsToRenew)
+                {
+                    document.NewId();
+                }
+
+                var idsInUse = await GetIdsInUseAsync(documentsToRenew, cancellationToken).ConfigureAwait(false);
+                documentsToRenew = documentsToRenew.Where(document => idsInUse.Contains(document.Id)).ToArray();
             }
         }
 
-        private async Task ConfirmIdsNotInUse<TAdd>(IEnumerable<TAdd> items)where TAdd:ISolrId<TKey>
+        private async Task<ISet<TKey>> GetIdsInUseAsync(IEnumerable<ISolrId<TKey>> documents, CancellationToken cancellationToken)
         {
-            var queries = items.Select(x =>
-            {
-                x.NewId();
-                return (IQuery)new ByField("id", x.Id);
-            }).ToArray();
+            var idQueries = documents.Select(document => (IQuery)new ByField(IdField, document.Id)).ToArray();
+            var query = new QueryBuilder(
+                new Q(new SameOperatorQuery(idQueries)),
+                new QOperator(),
+                new FL(new Fields(IdField)));
 
-            var idsAreInUse = true;
-            while (idsAreInUse)
-            {
-                var query = new QueryBuilder(
-                    new Q(new SameOperatorQuery(queries)),
-                    new QOperator(),
-                    new FL(new Fields("id")));
-
-                var result = await GetAsync<IdResponse<TKey>>(query);
-                if (result.Response.Docs.Count > 0)
-                {
-                    ISet<TKey> idSet = new HashSet<TKey>(result.Response.Docs.Select(x => x.Id));
-                    queries = items.Where(x => idSet.Contains(x.Id)).Select(x =>
-                    {
-                        x.NewId();
-                        return (IQuery)new ByField("id", x.Id);
-                    }).ToArray();
-                }
-                else
-                {
-                    idsAreInUse = false;
-                }
-            }
+            var response = await GetAsync<IdResponse<TKey>>(query, new Builder(), cancellationToken).ConfigureAwait(false);
+            return new HashSet<TKey>(response.Response.Docs.Select(document => document.Id));
         }
     }
 }

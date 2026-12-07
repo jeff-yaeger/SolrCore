@@ -14,6 +14,6 @@ namespace SolrCore.Models
         public bool NumFoundExact { get; set; }
 
         [SolrFieldName("docs")]
-        public List<T> Docs { get; set; }
+        public List<T> Docs { get; set; } = new List<T>();
     }
 }

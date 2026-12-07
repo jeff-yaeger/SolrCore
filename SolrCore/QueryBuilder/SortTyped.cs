@@ -7,10 +7,10 @@ namespace SolrCore.QueryBuilder
         private readonly string _name;
         private readonly string _sortOrder;
 
-        public Sort(string name, SortEnum sortEnum = SortEnum.Asc)
+        public Sort(string name, SortDirection direction = SortDirection.Asc)
         {
             _name = GetFieldName(name, SolrEntity<T>.Translations);
-            _sortOrder = sortEnum == SortEnum.Desc ? "desc" : "asc";
+            _sortOrder = direction == SortDirection.Desc ? "desc" : "asc";
         }
 
         public override string Render(Builder dto)

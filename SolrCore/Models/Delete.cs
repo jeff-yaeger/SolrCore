@@ -3,6 +3,6 @@ namespace SolrCore.Models
     public class Delete
     {
         [SolrFieldName("delete")]
-        public object Value { get; set; }
+        public object? Value { get; set; }
     }
 }

@@ -1,26 +1,52 @@
 # SolrCore
 
-A lightweight Apache Solr adapter for .Net 7+
+A lightweight Apache Solr client for .NET 8, 9, 10 and 11 that speaks JSON only.
 
-Use:
+```csharp
+builder.Services.AddHttpClient("SolrCore", httpClient => { httpClient.BaseAddress = new Uri("http://localhost:8983/"); });
 
-In Program.cs add:
-builder.Services.AddHttpClient("SolrCore", httpClient => { httpClient.BaseAddress = new
-Uri("http://localhost:8983/"); });
+builder.Services.AddSolrCore<string, Item>("items")
+    .AddSolr();
+```
 
-builder.Services.AddSingleton<IHttpContextAccessor, HttpContextAccessor>();
-builder.Services.AddSolrCore<TKey, TEntity>("YourSolrCoreName");
+Use `AddSolr(typeof(YourSerializer))` to replace the built-in System.Text.Json serializer. To fill in created and updated values before every write, add [Ebasoft.SolrCore.EntityDefaults](https://www.nuget.org/packages/Ebasoft.SolrCore.EntityDefaults).
 
-//You do not have to add anything here. Defaults will be used if you don't want any custom behavior.
-builder.Services.AddSolr(typeof(YourCustomSerializer), typeof(YourCustomDefaultSetter));
+Check out https://github.com/jeff-yaeger/SolrCore to see how the sample project is set up.
 
-Check out https://github.com/jeff-yaeger/SolrCore to see how the web project is set up and for usage.
-
-see:https://www.nuget.org/packages/EbaSoft.SolrCore
-
-[![Run in Postman](https://run.pstmn.io/button.svg)](https://app.getpostman.com/run-collection/27173723-bc9258dd-27eb-4c39-9b2b-c33cae354883?action=collection%2Ffork&collection-url=entityId%3D27173723-bc9258dd-27eb-4c39-9b2b-c33cae354883%26entityType%3Dcollection%26workspaceId%3Ddceebdce-605e-4c97-82d4-4415b2d0d34b#?env%5BDevelopment%5D=W3sia2V5IjoidXJsIiwidmFsdWUiOiJodHRwOi8vbG9jYWxob3N0OjUwMDAiLCJlbmFibGVkIjp0cnVlLCJ0eXBlIjoiZGVmYXVsdCIsInNlc3Npb25WYWx1ZSI6Imh0dHA6Ly9sb2NhbGhvc3Q6NTAwMCIsInNlc3Npb25JbmRleCI6MH0seyJrZXkiOiJ0b2tlbiIsInZhbHVlIjoiYXNvYXNqZGZpODkwNzIzNHEwOTh1aXdxZWZyIiwiZW5hYmxlZCI6dHJ1ZSwidHlwZSI6InNlY3JldCIsInNlc3Npb25WYWx1ZSI6ImFzb2FzamRmaTg5MDcyMzRxMDk4dWl3cWVmciIsInNlc3Npb25JbmRleCI6MX1d)
+see: https://www.nuget.org/packages/Ebasoft.SolrCore
 
 Changes:
+
+v11.0.0 -
+
+Targets .NET 8, 9, 10 and 11. .NET Framework and .NET Standard users can stay on 8.0.0. From now on the major version is the newest .NET the package supports.
+
+Uses System.Text.Json. Newtonsoft is no longer a dependency, and atomic updates (Set, Add, Remove, Increment, AddDistinct) serialize correctly.
+
+Dates are written in UTC on a 24-hour clock with milliseconds. Before this, 1 PM was sent to Solr as 01.
+
+Removed the EbaSoft.EntityDefaults dependency. Install Ebasoft.SolrCore.EntityDefaults and call AddSolrEntityDefaults<YourSetter>() in place of AddSolr(setter: typeof(YourSetter)).
+
+Added ISolrWriteInterceptor, which runs before every add, update and delete.
+
+Soft delete is built in. Entities implement ISolrSoftDelete instead of ISoftDelete. Adding sets Active to true, and deleting sends an atomic update that sets Active to false, so the rest of the document is kept.
+
+Delete types that should send an update instead of removing the document implement ISolrDeleteAsUpdate. They used to rely on IOnDelete<TKey>.
+
+Delete types implement ISolrDocument<TKey> instead of IEntity<TKey>. ISolrId<TKey> now extends ISolrDocument<TKey>.
+
+Every repository method takes an optional CancellationToken.
+
+Renamed SortEnum to SortDirection and QOperatorEnum to QueryOperator.
+
+Fixed range updates losing values set by the entity setter when given a deferred sequence such as items.Select(...).
+
+Fixed deletes by id when the id contains a hyphen, such as a GUID.
+
+v8.0.0 -
+
+Updated package versions for .NET 8.
+
 
 v7.0.0 -
 

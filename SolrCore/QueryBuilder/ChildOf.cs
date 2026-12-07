@@ -4,18 +4,13 @@ namespace SolrCore.QueryBuilder
 
     public class ChildOf : Query
     {
-        private readonly MinusNestPath _minusNestPath;
-        private readonly PlusNestPath _plusNestPath;
+        private readonly MinusNestPath? _minusNestPath;
+        private readonly PlusNestPath? _plusNestPath;
         private readonly Query _query;
 
-        public ChildOf(Query query = null, MinusNestPath minusNestPath = null, PlusNestPath plusNestPath = null)
+        public ChildOf(Query? query = null, MinusNestPath? minusNestPath = null, PlusNestPath? plusNestPath = null)
         {
-            if (query == null)
-            {
-                query = new AllQuery();
-            }
-
-            _query = query;
+            _query = query ?? new AllQuery();
             _minusNestPath = minusNestPath;
             _plusNestPath = plusNestPath;
         }
