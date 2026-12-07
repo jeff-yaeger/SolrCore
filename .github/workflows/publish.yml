@@ -1,0 +1,32 @@
+name: Publish
+
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Check the tag matches the version in Directory.Build.props
+        run: |
+          tagVersion="${GITHUB_REF_NAME#v}"
+          projectVersion=$(grep -oP '(?<=<Version>)[^<]+' Directory.Build.props)
+          if [ "$tagVersion" != "$projectVersion" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match <Version>$projectVersion</Version> in Directory.Build.props"
+            exit 1
+          fi
+
+      - run: dotnet test --configuration Release
+
+      - run: dotnet pack --configuration Release --output artifacts
+
+      - run: dotnet nuget push "artifacts/*.nupkg" --api-key "${{ secrets.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
