@@ -7,12 +7,17 @@ on:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    env:
+      SOLRCORE_REQUIRE_SOLR: 'true'
+      TestTargetFrameworks: 'net8.0;net9.0;net10.0;net11.0'
     steps:
       - uses: actions/checkout@v5
 
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: |
+            8.0.x
+            9.0.x
             10.0.x
             11.0.x
 
@@ -28,10 +33,24 @@ jobs:
       - name: Start Solr
         run: docker compose up -d
 
-      - run: dotnet test --configuration Release
-        env:
-          SOLRCORE_REQUIRE_SOLR: 'true'
+      - run: dotnet build --configuration Release
 
-      - run: dotnet pack --configuration Release --output artifacts
+      - name: Test on every .NET version
+        run: |
+          for framework in net8.0 net9.0 net10.0 net11.0; do
+            dotnet test SolrCoreTests --no-build --configuration Release --framework $framework
+            dotnet test SolrCoreIntegrationTests --no-build --configuration Release --framework $framework
+          done
+
+      - name: Pack
+        run: |
+          dotnet pack SolrCore --no-build --configuration Release --output artifacts
+          dotnet pack SolrCore.EntityDefaults --no-build --configuration Release --output artifacts
+
+      - name: Test the packages on every .NET version
+        run: |
+          for framework in net8.0 net9.0 net10.0 net11.0; do
+            dotnet run --project SolrCorePackageTests --configuration Release --framework $framework
+          done
 
       - run: dotnet nuget push "artifacts/*.nupkg" --api-key "${{ secrets.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate

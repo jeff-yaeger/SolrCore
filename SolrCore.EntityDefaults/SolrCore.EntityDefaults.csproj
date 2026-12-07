@@ -5,6 +5,7 @@
         <PackageId>Ebasoft.SolrCore.EntityDefaults</PackageId>
         <Description>Connects EbaSoft.EntityDefaults entity setters to Ebasoft.SolrCore, so created and updated values are filled in before every write to Solr.</Description>
         <PackageReadmeFile>README.md</PackageReadmeFile>
+        <EnablePackageValidation>true</EnablePackageValidation>
     </PropertyGroup>
 
     <ItemGroup>

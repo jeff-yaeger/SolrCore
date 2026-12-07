@@ -14,12 +14,15 @@ jobs:
     env:
       SOLR_VERSION: ${{ matrix.solr }}
       SOLRCORE_REQUIRE_SOLR: 'true'
+      TestTargetFrameworks: 'net8.0;net9.0;net10.0;net11.0'
     steps:
       - uses: actions/checkout@v5
 
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: |
+            8.0.x
+            9.0.x
             10.0.x
             11.0.x
 
@@ -30,7 +33,23 @@ jobs:
 
       - run: dotnet build --no-restore --configuration Release
 
-      - run: dotnet test --no-build --configuration Release
+      - name: Test on every .NET version
+        run: |
+          for framework in net8.0 net9.0 net10.0 net11.0; do
+            dotnet test SolrCoreTests --no-build --configuration Release --framework $framework
+            dotnet test SolrCoreIntegrationTests --no-build --configuration Release --framework $framework
+          done
+
+      - name: Pack
+        run: |
+          dotnet pack SolrCore --no-build --configuration Release --output artifacts
+          dotnet pack SolrCore.EntityDefaults --no-build --configuration Release --output artifacts
+
+      - name: Test the packages on every .NET version
+        run: |
+          for framework in net8.0 net9.0 net10.0 net11.0; do
+            dotnet run --project SolrCorePackageTests --configuration Release --framework $framework
+          done
 
       - name: Show Solr logs
         if: failure()

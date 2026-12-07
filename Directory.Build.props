@@ -2,6 +2,7 @@
 
     <PropertyGroup>
         <LibraryTargetFrameworks Condition="'$(LibraryTargetFrameworks)' == ''">net8.0;net9.0;net10.0;net11.0</LibraryTargetFrameworks>
+        <TestTargetFrameworks Condition="'$(TestTargetFrameworks)' == ''">net10.0</TestTargetFrameworks>
         <LangVersion>latest</LangVersion>
         <Nullable>enable</Nullable>
         <Deterministic>true</Deterministic>
