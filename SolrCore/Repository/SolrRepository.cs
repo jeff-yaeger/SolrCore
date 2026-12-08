@@ -74,6 +74,23 @@ namespace SolrCore.Repository
             return await QueryAsync<TResult>(query, CreateBuilder(ignoreDefaultQueries), cancellationToken).ConfigureAwait(false);
         }
 
+        public async Task<SolrResponse<TEntity>> GetByIdAsync(string id, bool ignoreDefaultQueries = false, CancellationToken cancellationToken = default)
+        {
+            var query = GetByIdQuery<TEntity>(id);
+            return await GetAsync<TEntity>(query, ignoreDefaultQueries, cancellationToken).ConfigureAwait(false);
+        }
+
+        public async Task<SolrResponse<TResult>> GetByIdAsync<TResult>(string id, bool ignoreDefaultQueries = false, CancellationToken cancellationToken = default) where TResult : class
+        {
+            var query = GetByIdQuery<TResult>(id);
+            return await QueryAsync<TResult>(query, CreateBuilder(ignoreDefaultQueries), cancellationToken).ConfigureAwait(false);
+        }
+
+        private static QueryBuilder GetByIdQuery<TResult>(string id) where TResult : class
+        {
+            return new QueryBuilder(new Q(new ByField(IdField, id)));
+        }
+
         public async Task UpdateAsync(TEntity item, SolrCommit? commit = null, CancellationToken cancellationToken = default)
         {
             await UpdateRangeAsync<TEntity>(new[] { item }, commit, cancellationToken).ConfigureAwait(false);
