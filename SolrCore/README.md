@@ -22,6 +22,7 @@ v11.2.0 -
 - Added DeleteAsync to LINQ: `_items.Where(item => item.Created < cutoff).DeleteAsync()`.
 - Added `.AddHealthCheck()` to AddSolrCore, which pings each core for ASP.NET Core health checks. SolrCore now depends on Microsoft.Extensions.Diagnostics.HealthChecks.
 - Documented retries with Microsoft's standard resilience handler, including which writes are safe to repeat.
+- Added XML documentation to every public type and member, so IntelliSense explains what each one does in Solr and when it throws.
 
 v11.1.0 -
 

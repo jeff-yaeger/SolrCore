@@ -7,6 +7,7 @@ namespace SolrCore.Facets
     using System.Text.Json.Serialization;
     using Serializer;
 
+    /// <summary>The results of a search's facets, or of the facets inside one bucket or query facet. Look results up by facet name.</summary>
     [JsonConverter(typeof(FacetResultsConverter))]
     public sealed class FacetResults : IEquatable<FacetResults>
     {
@@ -16,6 +17,7 @@ namespace SolrCore.Facets
         private readonly IReadOnlyDictionary<string, FacetResults> _queryFacets;
         private readonly IReadOnlyDictionary<string, string> _stats;
 
+        /// <summary>Creates empty results.</summary>
         public FacetResults()
             : this(0, new Dictionary<string, IReadOnlyList<FacetBucket>>(), new Dictionary<string, FacetResults>(), new Dictionary<string, string>())
         {
@@ -29,6 +31,7 @@ namespace SolrCore.Facets
             _stats = stats;
         }
 
+        /// <summary>How many documents these results cover.</summary>
         public long Count { get; }
 
         internal IReadOnlyDictionary<string, IReadOnlyList<FacetBucket>> Buckets
@@ -56,17 +59,26 @@ namespace SolrCore.Facets
         }
 
         // Solr leaves a facet out entirely when nothing matched the search, so a missing name means no buckets rather than an error.
+        /// <summary>Finds the buckets of a terms or range facet.</summary>
+        /// <param name="name">The facet's name.</param>
+        /// <returns>The buckets, or an empty list when there are none.</returns>
         public IReadOnlyList<FacetBucket> GetBuckets(string name)
         {
             ArgumentException.ThrowIfNullOrEmpty(name);
             return _buckets.TryGetValue(name, out var buckets) ? buckets : Array.Empty<FacetBucket>();
         }
 
+        /// <summary>Finds how many documents a query facet matched.</summary>
+        /// <param name="name">The facet's name.</param>
+        /// <returns>The count, or 0 when there is no such facet.</returns>
         public long GetCount(string name)
         {
             return GetFacets(name).Count;
         }
 
+        /// <summary>Finds the results of a query facet, including its sub-facets.</summary>
+        /// <param name="name">The facet's name.</param>
+        /// <returns>The results, or empty results when there is no such facet.</returns>
         public FacetResults GetFacets(string name)
         {
             ArgumentException.ThrowIfNullOrEmpty(name);
@@ -74,12 +86,18 @@ namespace SolrCore.Facets
         }
 
         // Solr leaves a stat out when no document has a value for it, so a missing stat is null rather than 0.
+        /// <summary>Finds the value of a <see cref="StatFacet"/>.</summary>
+        /// <param name="name">The stat's name.</param>
+        /// <returns>The value, or null when no matching document has a value for the field. Dates give null, so use <see cref="GetStatText(string)"/> for them.</returns>
         public double? GetStat(string name)
         {
             var text = GetStatText(name);
             return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : null;
         }
 
+        /// <summary>Finds the value of a <see cref="StatFacet"/> as Solr wrote it, which is how to read a date.</summary>
+        /// <param name="name">The stat's name.</param>
+        /// <returns>The value, or null when no matching document has a value for the field.</returns>
         public string? GetStatText(string name)
         {
             ArgumentException.ThrowIfNullOrEmpty(name);
@@ -92,6 +110,9 @@ namespace SolrCore.Facets
             return _queryFacets.TryGetValue(name, out var wrapper) ? wrapper.ReadStat(name) : null;
         }
 
+        /// <summary>Checks whether two results have the same count, buckets, query facets and stats.</summary>
+        /// <param name="other">The results to compare with.</param>
+        /// <returns>True when they're the same.</returns>
         public bool Equals(FacetResults? other)
         {
             if (ReferenceEquals(this, other))
@@ -106,16 +127,19 @@ namespace SolrCore.Facets
                 && HaveTheSameEntries(_stats, other._stats, string.Equals);
         }
 
+        /// <inheritdoc />
         public override bool Equals(object? obj)
         {
             return Equals(obj as FacetResults);
         }
 
+        /// <inheritdoc />
         public override int GetHashCode()
         {
             return HashCode.Combine(Count, _buckets.Count, _queryFacets.Count, _stats.Count);
         }
 
+        /// <inheritdoc />
         public override string ToString()
         {
             var names = _buckets.Keys.Concat(_queryFacets.Keys).Concat(_stats.Keys);

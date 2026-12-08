@@ -4,20 +4,25 @@ namespace SolrCore.QueryBuilder
     using System.Linq;
     using Models;
 
+    /// <summary>The main query, Solr's <c>q</c> parameter. Default queries joined with OR are added to it.</summary>
     public class Q : Query
     {
         private readonly Query _query;
 
+        /// <summary>Creates the main query.</summary>
+        /// <param name="query">The documents to find.</param>
         public Q(Query query)
         {
             _query = query;
         }
 
+        /// <inheritdoc />
         public override string Render(Builder dto)
         {
             return Render(Build, dto);
         }
 
+        /// <inheritdoc />
         public override void Build(Builder dto)
         {
             dto.Sb.Append("q=");

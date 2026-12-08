@@ -3,12 +3,17 @@ namespace SolrCore.QueryBuilder
     using System;
     using SolrCore.Query;
 
+    /// <summary>A filter with a tag, so a facet can leave it out with <see cref="Facets.Facet.ExcludeTag"/>.</summary>
     public class TaggedFQ : FQ
     {
         private const string LocalParametersStart = "{!";
 
         private readonly string _tag;
 
+        /// <summary>Creates the filter.</summary>
+        /// <param name="tag">The tag. Letters, numbers, dots, dashes and underscores only.</param>
+        /// <param name="queries">The filter's clauses, written one after another.</param>
+        /// <exception cref="ArgumentException">The tag is empty or has other characters.</exception>
         public TaggedFQ(string tag, params IQuery[] queries)
             : base(queries)
         {
@@ -17,6 +22,7 @@ namespace SolrCore.QueryBuilder
             _tag = tag;
         }
 
+        /// <inheritdoc />
         public override void Build(Builder dto)
         {
             var filterBuilder = new Builder(dto.Translations, dto.DefaultQueries, dto.IgnoreDefaultQueries, dto.DefaultRows);

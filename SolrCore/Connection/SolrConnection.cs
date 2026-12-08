@@ -13,6 +13,7 @@ namespace SolrCore.Connection
     using Microsoft.Extensions.Logging;
     using Microsoft.Extensions.Logging.Abstractions;
 
+    /// <summary>The <see cref="ISolrConnection"/> that <c>AddSolrCore</c> registers. Requests are logged at Debug.</summary>
     public class SolrConnection : ISolrConnection
     {
         private const int MaximumErrorLength = 1000;
@@ -25,6 +26,11 @@ namespace SolrCore.Connection
         private readonly string _httpClientName;
         private readonly ILogger<SolrConnection> _logger;
 
+        /// <summary>Creates a connection that sends requests through a named HttpClient.</summary>
+        /// <param name="factory">Creates the HttpClient.</param>
+        /// <param name="httpClientName">The name of the HttpClient to use.</param>
+        /// <param name="logger">Logs each request at Debug.</param>
+        /// <exception cref="ArgumentException"><paramref name="httpClientName"/> is empty.</exception>
         public SolrConnection(IHttpClientFactory factory, string httpClientName, ILogger<SolrConnection>? logger = null)
         {
             ArgumentException.ThrowIfNullOrEmpty(httpClientName);
@@ -33,6 +39,7 @@ namespace SolrCore.Connection
             _logger = logger ?? NullLogger<SolrConnection>.Instance;
         }
 
+        /// <inheritdoc />
         public async Task PostAsync(string body, string coreName, SolrCommit commit, CancellationToken cancellationToken = default)
         {
             ArgumentException.ThrowIfNullOrEmpty(body);
@@ -47,6 +54,7 @@ namespace SolrCore.Connection
             await ThrowIfFailedAsync(response, requestPath, cancellationToken).ConfigureAwait(false);
         }
 
+        /// <inheritdoc />
         public async Task<string> QueryAsync(IReadOnlyList<KeyValuePair<string, string>> parameters, string coreName, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(parameters);

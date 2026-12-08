@@ -4,6 +4,7 @@ namespace SolrCore.Facets
     using System.Text.Json;
     using QueryBuilder;
 
+    /// <summary>Works out one number over the matching documents, such as the lowest price. Read it with <see cref="FacetResults.GetStat(string)"/>.</summary>
     public sealed class StatFacet : Facet
     {
         internal const string ValueCountSuffix = ".valueCount";
@@ -11,6 +12,11 @@ namespace SolrCore.Facets
         private readonly string _fieldName;
         private readonly FacetStatistic _statistic;
 
+        /// <summary>Creates the stat. It can't have sub-facets.</summary>
+        /// <param name="name">The name the result comes back under.</param>
+        /// <param name="statistic">What to work out.</param>
+        /// <param name="fieldName">The property name, or the Solr field name.</param>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="statistic"/> isn't a <see cref="FacetStatistic"/> value.</exception>
         public StatFacet(string name, FacetStatistic statistic, string fieldName)
             : base(name)
         {

@@ -6,10 +6,14 @@ namespace SolrCore.QueryBuilder
     using System.Linq;
     using Highlighting;
 
+    /// <summary>Highlights matches in fields. The text is HTML-escaped and each match is wrapped in <c>&lt;em&gt;</c>. Read the snippets with <c>GetSnippets</c>.</summary>
     public class HL : MultiParameterQuery
     {
         private readonly HighlightField[] _fields;
 
+        /// <summary>Creates the highlighting.</summary>
+        /// <param name="fields">The fields to highlight.</param>
+        /// <exception cref="ArgumentException">No fields were given.</exception>
         public HL(params HighlightField[] fields)
         {
             ArgumentNullException.ThrowIfNull(fields);
