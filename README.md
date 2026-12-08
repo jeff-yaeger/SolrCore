@@ -52,6 +52,7 @@ Then inject ISolrRepository<string, Item> and use it. These are the usings the e
 
 ```csharp
 using SolrCore;
+using SolrCore.Facets;
 using SolrCore.Linq;
 using SolrCore.Models;
 using SolrCore.Query;
@@ -114,6 +115,7 @@ Running the query:
 - **ToResponseAsync** returns the whole SolrResponse, including NumFound.
 - **FirstOrDefaultAsync** asks Solr for one row.
 - **CountAsync** and **AnyAsync** ask for no rows and read NumFound.
+- **AsAsyncEnumerable** reads every match, a page at a time. See [Going through every result](#going-through-every-result).
 
 Other things to know:
 
@@ -160,6 +162,34 @@ var bikes = await _items
 
 Going the other way, ToQueryBuilder turns a LINQ query into a QueryBuilder you can pass to GetAsync.
 
+### Facets
+
+Facets count how many results have each value, like "Trek (12), Giant (8)" next to search results.
+
+```csharp
+var response = await _items
+    .Where(item => item.Price <= 500)
+    .FacetBy(item => item.Brand)
+    .FacetByRange(item => item.Price, 0, 500, 100)
+    .FacetByQuery("onSale", item => item.OnSale)
+    .Take(20)
+    .ToResponseAsync();
+
+var brands = response.GetBuckets(item => item.Brand);
+var priceRanges = response.GetBuckets(item => item.Price);
+var onSaleCount = response.Facets.GetCount("onSale");
+```
+
+- **FacetBy** counts each value of a field, most common first. It returns the top 10. Pass a limit for more, or `TermsFacet.AllValues` for all of them.
+- **FacetByRange** counts values in equal ranges. For dates, the gap is Solr date math like "+1MONTH" or "+7DAYS".
+- **FacetByQuery** counts the results that match a lambda. Read it back by the name you gave it.
+- Each bucket has a Value and a Count. Values come back as text, the way Solr sends them: "Trek", "100.0" or "2026-01-01T00:00:00Z".
+- Facets count every match, not just the page that came back. Use `.Take(0)` when you only need the counts.
+- Each facet needs its own name. FacetBy and FacetByRange use the field's name, so to put both on one field, name one yourself with `.Facet(new TermsFacet("brandCounts", nameof(Item.Brand)))`.
+- With QueryBuilder, add `new JsonFacet(new TermsFacet("brands", nameof(Item.Brand)))` and read `response.Facets.GetBuckets("brands")`.
+- On SolrCloud, SolrCore asks each shard to recheck the top values, so their counts include every shard.
+- Not supported yet: keeping the other values' counts after the user picks one, like still showing "Giant (8)" once Trek is selected. Solr calls this tagging and excluding filters.
+
 ### How many results come back
 
 A query without Rows returns 10 results, the same as Solr's own default. NumFound still tells you how many matched in total. If 10 is too few for your app, change the default once instead of adding Rows to every query:
@@ -197,7 +227,24 @@ Be careful with very large Start values:
 - On SolrCloud, one query with a huge Start can crash Solr. In testing, start=1,000,000,000 crashed a SolrCloud node with a 512 MB heap, even though only 20,000 documents existed. Standalone Solr handled the same query fine.
 - On SolrCloud, start + rows must also be less than 2,147,483,647, or Solr rejects the query.
 
-If users can pick any page number, set a maximum page in your app. To go through every result, use cursor paging. SolrCore already uses it inside deletes, and a public way to use it is planned.
+If users can pick any page number, set a maximum page in your app. To go through every result, use AsAsyncEnumerable instead.
+
+### Going through every result
+
+To read every match, like for an export or a cleanup job, use AsAsyncEnumerable. It uses Solr's cursor paging, so the thousandth page is as fast as the first.
+
+```csharp
+await foreach (var item in _items.Where(item => item.Active).OrderBy(item => item.Created).AsAsyncEnumerable())
+{
+    await ExportAsync(item);
+}
+```
+
+- It asks Solr for 1,000 documents at a time. Pass pageSize to change that.
+- Take limits the total. Skip throws an InvalidOperationException, because a cursor always starts at the first result.
+- SolrCore adds the id to the end of the sort. A cursor picks up after the last document's sort values, and without the id, documents with the same values could be skipped or repeated. Solr rejects cursor queries without it.
+- Without OrderBy, results come back in relevance order.
+- A document that changes while the loop runs can be missed or show up twice, if the change moves it in the sort order. For jobs that also update what they read, sort by something that doesn't change, like the id.
 
 ### Empty and missing values
 
@@ -410,6 +457,8 @@ Supported now:
 
 - Adding, querying, atomic updates and deleting
 - Soft deletes
+- Facets
+- Going through every result with cursor paging
 - Nested documents and ParentWhich queries
 - Several cores and several Solr servers in one app
 - Solr 9 and Solr 10, standalone or SolrCloud
@@ -417,9 +466,7 @@ Supported now:
 
 Not supported yet:
 
-- Facets
 - Highlighting
-- Cursor paging for very large result sets
 - Grouping
 - Vector search
 

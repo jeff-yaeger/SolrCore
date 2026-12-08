@@ -55,6 +55,17 @@ namespace SolrCorePackageTests
             var foundWithLinq = await items.Where(item => item.Name == name && item.Price > 12).CountAsync();
             Expect(foundWithLinq == 1, "a LINQ query to find the added item");
 
+            var priceFacet = await items.Where(item => item.Name == name).FacetBy(item => item.Price).Take(0).ToResponseAsync();
+            Expect(priceFacet.GetBuckets(item => item.Price).Single().Count == 1, "a facet to count the added item");
+
+            var readWithCursor = 0;
+            await foreach (var item in items.Where(item => item.Name == name).AsAsyncEnumerable())
+            {
+                readWithCursor++;
+            }
+
+            Expect(readWithCursor == 1, "cursor paging to read the added item");
+
             await items.UpdateAsync(new PackageItemPriceUpdate { Id = added[0].Id, Price = new Set(99.0) });
             var updated = await FindByNameAsync(items, name);
             Expect(updated[0].Price == 99.0, "the atomic update to change the price");

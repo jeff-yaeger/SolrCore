@@ -6,6 +6,12 @@ namespace SolrCoreTests
 
     public class SolrSerializerTests
     {
+        private const string FacetResponse =
+            "{\"facets\":{\"count\":3,\"brand_s\":{\"buckets\":[{\"val\":\"Trek\",\"count\":2},{\"val\":5,\"count\":1}]},\"cheap\":{\"count\":1}}}";
+
+        private const string FacetsWrittenBack =
+            "{\"count\":3,\"brand_s\":{\"buckets\":[{\"val\":\"Trek\",\"count\":2},{\"val\":\"5\",\"count\":1}]},\"cheap\":{\"count\":1}}";
+
         private const string Serialized =
             "{\"type_i\":3,\"price_d\":2.1,\"id\":\"800eb4bc-b196-45f1-af36-78dcbb4cc388\",\"name_s\":\"name\",\"createdDate_dt\":\"2023-04-22T12:00:00Z\"}";
 
@@ -129,6 +135,14 @@ namespace SolrCoreTests
             var result = _serializer.Serialize(update);
 
             Assert.That(result, Is.EqualTo("{\"description_s\":{\"set\":null},\"id\":\"1\"}"));
+        }
+
+        [Test]
+        public void Serialize_WhenAResponseHasFacets_WritesThemBack()
+        {
+            var response = _serializer.Deserialize<SolrResponse<Item>>(FacetResponse);
+
+            Assert.That(_serializer.Serialize(response!.Facets), Is.EqualTo(FacetsWrittenBack));
         }
     }
 

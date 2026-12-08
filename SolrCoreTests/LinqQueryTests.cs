@@ -4,6 +4,7 @@ namespace SolrCoreTests
     using Microsoft.Extensions.DependencyInjection;
     using Models;
     using SolrCore;
+    using SolrCore.Facets;
     using SolrCore.Linq;
     using SolrCore.Query;
     using SolrCore.QueryBuilder;
@@ -11,6 +12,15 @@ namespace SolrCoreTests
 
     public class LinqQueryTests
     {
+        private const string ExpectedFacets =
+            "json.facet={\"name_s\":{\"type\":\"terms\",\"field\":\"name_s\",\"limit\":5,\"refine\":true},\"price_d\":{\"type\":\"range\",\"field\":\"price_d\",\"start\":0,\"end\":100,\"gap\":25},\"cheap\":{\"type\":\"query\",\"q\":\"price_d:[* TO \\\"10\\\"}\"}}";
+
+        private const string ExpectedDateFacet =
+            "json.facet={\"created_dt\":{\"type\":\"range\",\"field\":\"created_dt\",\"start\":\"2026-01-01T00:00:00Z\",\"end\":\"2027-01-01T00:00:00Z\",\"gap\":\"+1MONTH\"}}";
+
+        private const string FacetResponse =
+            "{\"response\":{\"numFound\":2,\"start\":0,\"docs\":[]},\"facets\":{\"count\":2,\"name_s\":{\"buckets\":[{\"val\":\"Bike\",\"count\":1},{\"val\":\"Bell\",\"count\":1}]},\"price_d\":{\"buckets\":[{\"val\":0.0,\"count\":2}]},\"cheap\":{\"count\":1}}}";
+
         private const string TwoItems = "{\"response\":{\"numFound\":2,\"start\":0,\"docs\":[{\"id\":\"1\",\"name_s\":\"Bike\"},{\"id\":\"2\",\"name_s\":\"Bell\"}]}}";
 
         private RecordingHttpMessageHandler _handler = null!;
@@ -279,6 +289,165 @@ namespace SolrCoreTests
             await query.ToListAsync();
 
             Assert.That(_handler.Requests[0].Content, Is.EqualTo(_handler.Requests[1].Content));
+        }
+
+        [Test]
+        public async Task AsAsyncEnumerable_WhenThereAreSeveralPages_FollowsTheCursorToTheEnd()
+        {
+            _handler.QueuedResponses.Enqueue(Page("A1", "1", "2"));
+            _handler.QueuedResponses.Enqueue(Page("A2", "3", "4"));
+            _handler.QueuedResponses.Enqueue(Page("A3", "5"));
+
+            var ids = await ReadAllAsync(_items.Where(item => item.Active).OrderBy(item => item.Price).AsAsyncEnumerable(pageSize: 2));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ids, Is.EqualTo(new[] { "1", "2", "3", "4", "5" }));
+                Assert.That(_handler.Requests.Select(ReadCursorMark), Is.EqualTo(new[] { "*", "A1", "A2" }));
+                Assert.That(ReadParameters(_handler.Requests[0]), Does.Contain("&sort=price_d asc,id asc&").And.Contain("&rows=2&").And.Contain("fq=active_b:true"));
+            });
+        }
+
+        [Test]
+        public async Task AsAsyncEnumerable_WhenTheLastPageIsFull_StopsWhenTheCursorStopsMoving()
+        {
+            _handler.QueuedResponses.Enqueue(Page("A1", "1", "2"));
+            _handler.QueuedResponses.Enqueue(Page("A1"));
+
+            var ids = await ReadAllAsync(_items.Query().AsAsyncEnumerable(pageSize: 2));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ids, Is.EqualTo(new[] { "1", "2" }));
+                Assert.That(_handler.Requests, Has.Count.EqualTo(2));
+            });
+        }
+
+        [Test]
+        public async Task AsAsyncEnumerable_WithoutASort_SortsByRelevanceThenId()
+        {
+            _handler.ResponseContent = Page("A1");
+
+            await ReadAllAsync(_items.AsAsyncEnumerable());
+
+            Assert.That(ReadParameters(_handler.Requests.Single()), Does.Contain("&sort=score desc,id asc&").And.Contain("&rows=1000&"));
+        }
+
+        [Test]
+        public async Task AsAsyncEnumerable_WhenTheSortAlreadyHasTheId_LeavesTheSortAlone()
+        {
+            _handler.ResponseContent = Page("A1");
+
+            await ReadAllAsync(_items.OrderByDescending(item => item.Id).AsAsyncEnumerable());
+
+            Assert.That(ReadParameters(_handler.Requests.Single()), Does.Contain("&sort=id desc&"));
+        }
+
+        [Test]
+        public async Task AsAsyncEnumerable_WithTake_StopsAfterThatManyDocuments()
+        {
+            _handler.QueuedResponses.Enqueue(Page("A1", "1", "2"));
+            _handler.QueuedResponses.Enqueue(Page("A2", "3"));
+
+            var ids = await ReadAllAsync(_items.Query().Take(3).AsAsyncEnumerable(pageSize: 2));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ids, Is.EqualTo(new[] { "1", "2", "3" }));
+                Assert.That(_handler.Requests, Has.Count.EqualTo(2));
+                Assert.That(ReadParameters(_handler.Requests[1]), Does.Contain("&rows=1&"));
+            });
+        }
+
+        [Test]
+        public void AsAsyncEnumerable_WithSkip_ThrowsInvalidOperationException()
+        {
+            var exception = Assert.Throws<InvalidOperationException>(() => _items.Query().Skip(10).AsAsyncEnumerable());
+
+            Assert.That(exception?.Message, Does.Contain("Skip"));
+        }
+
+        [Test]
+        public void FacetBy_WithTermsRangeAndQueryFacets_SendsThemAsOneJsonFacet()
+        {
+            var query = _items.Query()
+                .FacetBy(item => item.Name, limit: 5)
+                .FacetByRange(item => item.Price, 0, 100, 25)
+                .FacetByQuery("cheap", item => item.Price < 10);
+
+            Assert.That(Render(query), Is.EqualTo($"?q=*:*&indent=false&{ExpectedFacets}"));
+        }
+
+        [Test]
+        public void FacetByRange_WithDates_SendsSolrDatesAndTheGap()
+        {
+            var query = _items.Query().FacetByRange(item => item.Created, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc), "+1MONTH");
+
+            Assert.That(Render(query), Is.EqualTo($"?q=*:*&indent=false&{ExpectedDateFacet}"));
+        }
+
+        [Test]
+        public void FacetBy_WhenTheSameFieldIsUsedTwice_ThrowsArgumentException()
+        {
+            var query = _items.Query().FacetBy(item => item.Price);
+
+            Assert.Throws<ArgumentException>(() => query.FacetByRange(item => item.Price, 0, 100, 25));
+        }
+
+        [Test]
+        public async Task ToResponseAsync_WithFacets_ReturnsTheBucketsAndCounts()
+        {
+            _handler.ResponseContent = FacetResponse;
+
+            var response = await _items.Query().FacetBy(item => item.Name).FacetByRange(item => item.Price, 0, 100, 25).FacetByQuery("cheap", item => item.Price < 10).Take(0).ToResponseAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(response.Facets.Count, Is.EqualTo(2));
+                Assert.That(response.GetBuckets(item => item.Name), Is.EqualTo(new[] { new FacetBucket("Bike", 1), new FacetBucket("Bell", 1) }));
+                Assert.That(response.GetBuckets(item => item.Price), Is.EqualTo(new[] { new FacetBucket("0.0", 2) }));
+                Assert.That(response.Facets.GetCount("cheap"), Is.EqualTo(1));
+                Assert.That(response.GetBuckets(item => item.Tags), Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task ToResponseAsync_WithoutFacets_ReturnsEmptyFacets()
+        {
+            var response = await _items.Query().ToResponseAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(response.Facets.Count, Is.Zero);
+                Assert.That(response.Facets.GetBuckets("name_s"), Is.Empty);
+            });
+        }
+
+        private static string Page(string nextCursorMark, params string[] ids)
+        {
+            var documents = string.Join(",", ids.Select(id => $"{{\"id\":\"{id}\"}}"));
+            return $"{{\"response\":{{\"numFound\":5,\"start\":0,\"docs\":[{documents}]}},\"nextCursorMark\":\"{nextCursorMark}\"}}";
+        }
+
+        private static async Task<List<string>> ReadAllAsync(IAsyncEnumerable<CatalogItem> items)
+        {
+            var ids = new List<string>();
+            await foreach (var item in items)
+            {
+                ids.Add(item.Id);
+            }
+
+            return ids;
+        }
+
+        private static string ReadParameters(RecordedRequest request)
+        {
+            return Uri.UnescapeDataString(request.Content.Replace('+', ' '));
+        }
+
+        private static string ReadCursorMark(RecordedRequest request)
+        {
+            return ReadParameters(request).Split('&').Single(parameter => parameter.StartsWith("cursorMark=")).Substring("cursorMark=".Length);
         }
 
         private static TestCaseData Case(System.Linq.Expressions.Expression<Func<CatalogItem, bool>> predicate, string expectedFilter, string name)

@@ -19,6 +19,9 @@ v11.1.0 -
 
 - Added LINQ queries: `_items.Where(item => item.Price > 10).OrderBy(item => item.Price).Take(20).ToListAsync()`. Add `using SolrCore.Linq;`.
 - Where and Search take lambdas or any SolrCore query, so the two styles mix. ToQueryBuilder turns a LINQ query into a QueryBuilder.
+- Added AsAsyncEnumerable for reading every match with Solr's cursor paging: `await foreach (var item in _items.Where(item => item.Active).AsAsyncEnumerable())`. SolrCore adds the id to the sort, which cursor paging needs.
+- Added facets: FacetBy, FacetByRange and FacetByQuery in LINQ, and JsonFacet in QueryBuilder. Read the counts with `response.GetBuckets(item => item.Brand)` or `response.Facets`.
+- SolrResponse has a new Facets property. If your app sends a SolrResponse out as JSON, that JSON now includes "facets".
 - Nothing changed for existing queries. QueryBuilder works the same as before.
 
 v11.0.2 -

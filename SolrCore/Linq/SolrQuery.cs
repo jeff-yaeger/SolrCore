@@ -4,8 +4,10 @@ namespace SolrCore.Linq
     using System.Collections.Generic;
     using System.Linq;
     using System.Linq.Expressions;
+    using System.Runtime.CompilerServices;
     using System.Threading;
     using System.Threading.Tasks;
+    using Facets;
     using Models;
     using Repository;
     using SolrCore.Query;
@@ -13,6 +15,11 @@ namespace SolrCore.Linq
 
     public sealed class SolrQuery<TKey, TEntity> where TEntity : class where TKey : IEquatable<TKey>
     {
+        private const int DefaultPageSize = 1000;
+        private const string IdField = "id";
+        private const string ScoreField = "score";
+
+        private readonly Facet[] _facets;
         private readonly Query[] _filters;
         private readonly bool _ignoreDefaultQueries;
         private readonly ISolrRepository<TKey, TEntity> _repository;
@@ -22,17 +29,18 @@ namespace SolrCore.Linq
         private readonly int? _start;
 
         internal SolrQuery(ISolrRepository<TKey, TEntity> repository)
-            : this(repository, Array.Empty<Query>(), Array.Empty<Query>(), Array.Empty<SortField>(), start: null, rows: null, ignoreDefaultQueries: false)
+            : this(repository, Array.Empty<Query>(), Array.Empty<Query>(), Array.Empty<SortField>(), Array.Empty<Facet>(), start: null, rows: null, ignoreDefaultQueries: false)
         {
         }
 
-        private SolrQuery(ISolrRepository<TKey, TEntity> repository, Query[] filters, Query[] searches, SortField[] sortFields, int? start, int? rows, bool ignoreDefaultQueries)
+        private SolrQuery(ISolrRepository<TKey, TEntity> repository, Query[] filters, Query[] searches, SortField[] sortFields, Facet[] facets, int? start, int? rows, bool ignoreDefaultQueries)
         {
             ArgumentNullException.ThrowIfNull(repository);
             _repository = repository;
             _filters = filters;
             _searches = searches;
             _sortFields = sortFields;
+            _facets = facets;
             _start = start;
             _rows = rows;
             _ignoreDefaultQueries = ignoreDefaultQueries;
@@ -105,15 +113,47 @@ namespace SolrCore.Linq
             return Copy(ignoreDefaultQueries: true);
         }
 
-        public QueryBuilder ToQueryBuilder()
+        public SolrQuery<TKey, TEntity> FacetBy<TValue>(Expression<Func<TEntity, TValue>> field, int limit = 10)
         {
-            var parameters = new List<IQuery>();
-            if (_searches.Length > 0)
+            ArgumentNullException.ThrowIfNull(field);
+            var fieldName = FieldPath.GetFieldName(field);
+            return Facet(new TermsFacet(fieldName, fieldName, limit));
+        }
+
+        public SolrQuery<TKey, TEntity> FacetByRange<TValue>(Expression<Func<TEntity, TValue>> field, double start, double end, double gap)
+        {
+            ArgumentNullException.ThrowIfNull(field);
+            var fieldName = FieldPath.GetFieldName(field);
+            return Facet(new RangeFacet(fieldName, fieldName, start, end, gap));
+        }
+
+        public SolrQuery<TKey, TEntity> FacetByRange<TValue>(Expression<Func<TEntity, TValue>> field, DateTime start, DateTime end, string gap)
+        {
+            ArgumentNullException.ThrowIfNull(field);
+            var fieldName = FieldPath.GetFieldName(field);
+            return Facet(new RangeFacet(fieldName, fieldName, start, end, gap));
+        }
+
+        public SolrQuery<TKey, TEntity> FacetByQuery(string name, Expression<Func<TEntity, bool>> predicate)
+        {
+            ArgumentNullException.ThrowIfNull(predicate);
+            return Facet(new QueryFacet(name, PredicateTranslator.Translate(predicate)));
+        }
+
+        public SolrQuery<TKey, TEntity> Facet(Facet facet)
+        {
+            ArgumentNullException.ThrowIfNull(facet);
+            if (_facets.Any(existing => existing.Name == facet.Name))
             {
-                parameters.Add(new Q(_searches.Length == 1 ? _searches[0] : new AndOperator(_searches)));
+                throw new ArgumentException($"The query already has a facet named {facet.Name}. Facets on the same field need different names, so use new {nameof(TermsFacet)}, {nameof(RangeFacet)} or {nameof(QueryFacet)} with a name of your own.", nameof(facet));
             }
 
-            parameters.AddRange(_filters.Select(filter => new FQ(filter)));
+            return Copy(facets: [.. _facets, facet]);
+        }
+
+        public QueryBuilder ToQueryBuilder()
+        {
+            var parameters = GetSearchAndFilters();
             if (_sortFields.Length > 0)
             {
                 parameters.Add(new SortFields(_sortFields));
@@ -127,6 +167,11 @@ namespace SolrCore.Linq
             if (_rows.HasValue)
             {
                 parameters.Add(new Rows(_rows.Value));
+            }
+
+            if (_facets.Length > 0)
+            {
+                parameters.Add(new JsonFacet(_facets));
             }
 
             return new QueryBuilder(parameters.ToArray());
@@ -161,13 +206,83 @@ namespace SolrCore.Linq
             return count > 0;
         }
 
-        private SolrQuery<TKey, TEntity> Copy(Query[]? filters = null, Query[]? searches = null, SortField[]? sortFields = null, int? start = null, int? rows = null, bool? ignoreDefaultQueries = null)
+        public IAsyncEnumerable<TEntity> AsAsyncEnumerable(int pageSize = DefaultPageSize, CancellationToken cancellationToken = default)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pageSize);
+            if (_start > 0)
+            {
+                throw new InvalidOperationException("Skip can't be used with AsAsyncEnumerable, because Solr's cursor paging always starts at the first result. Narrow the results with Where instead.");
+            }
+
+            return ReadAllPagesAsync(pageSize, cancellationToken);
+        }
+
+        private async IAsyncEnumerable<TEntity> ReadAllPagesAsync(int pageSize, [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            var sort = new SortFields(GetCursorSortFields());
+            var remaining = _rows ?? int.MaxValue;
+            var cursorMark = CursorMark.Start;
+            while (remaining > 0)
+            {
+                var rows = Math.Min(pageSize, remaining);
+                var parameters = GetSearchAndFilters();
+                parameters.Add(sort);
+                parameters.Add(new Rows(rows));
+                parameters.Add(new CursorMark(cursorMark));
+
+                var response = await _repository.GetAsync(new QueryBuilder(parameters.ToArray()), _ignoreDefaultQueries, cancellationToken).ConfigureAwait(false);
+                foreach (var document in response.Response.Docs)
+                {
+                    yield return document;
+                }
+
+                remaining -= response.Response.Docs.Count;
+                var nextCursorMark = response.NextCursorMark;
+                if (response.Response.Docs.Count < rows || nextCursorMark == null || nextCursorMark == cursorMark)
+                {
+                    yield break;
+                }
+
+                cursorMark = nextCursorMark;
+            }
+        }
+
+        // A cursor resumes after the sort values of the last document, so the sort has to end on the unique id or documents with equal values would be skipped or repeated.
+        private SortField[] GetCursorSortFields()
+        {
+            if (_sortFields.Any(field => field.FieldName == IdField))
+            {
+                return _sortFields;
+            }
+
+            if (_sortFields.Length == 0)
+            {
+                return [new SortField(ScoreField, SortDirection.Desc), new SortField(IdField, SortDirection.Asc)];
+            }
+
+            return [.. _sortFields, new SortField(IdField, SortDirection.Asc)];
+        }
+
+        private List<IQuery> GetSearchAndFilters()
+        {
+            var parameters = new List<IQuery>();
+            if (_searches.Length > 0)
+            {
+                parameters.Add(new Q(_searches.Length == 1 ? _searches[0] : new AndOperator(_searches)));
+            }
+
+            parameters.AddRange(_filters.Select(filter => new FQ(filter)));
+            return parameters;
+        }
+
+        private SolrQuery<TKey, TEntity> Copy(Query[]? filters = null, Query[]? searches = null, SortField[]? sortFields = null, Facet[]? facets = null, int? start = null, int? rows = null, bool? ignoreDefaultQueries = null)
         {
             return new SolrQuery<TKey, TEntity>(
                 _repository,
                 filters ?? _filters,
                 searches ?? _searches,
                 sortFields ?? _sortFields,
+                facets ?? _facets,
                 start ?? _start,
                 rows ?? _rows,
                 ignoreDefaultQueries ?? _ignoreDefaultQueries);

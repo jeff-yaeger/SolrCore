@@ -1,7 +1,9 @@
 namespace SolrCore.Linq
 {
     using System;
+    using System.Collections.Generic;
     using System.Linq.Expressions;
+    using System.Threading;
     using Repository;
     using SolrCore.QueryBuilder;
 
@@ -47,6 +49,12 @@ namespace SolrCore.Linq
             where TEntity : class where TKey : IEquatable<TKey>
         {
             return repository.Query().OrderByDescending(field);
+        }
+
+        public static IAsyncEnumerable<TEntity> AsAsyncEnumerable<TKey, TEntity>(this ISolrRepository<TKey, TEntity> repository, CancellationToken cancellationToken = default)
+            where TEntity : class where TKey : IEquatable<TKey>
+        {
+            return repository.Query().AsAsyncEnumerable(cancellationToken: cancellationToken);
         }
 
         public static SolrQuery<TKey, TEntity> IgnoreDefaultQueries<TKey, TEntity>(this ISolrRepository<TKey, TEntity> repository)

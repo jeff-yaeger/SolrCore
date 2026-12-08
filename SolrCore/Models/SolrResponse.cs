@@ -1,5 +1,7 @@
 namespace SolrCore.Models
 {
+    using Facets;
+
     public class SolrResponse<T>
     {
         [SolrFieldName("responseHeader")]
@@ -10,5 +12,8 @@ namespace SolrCore.Models
 
         [SolrFieldName("nextCursorMark")]
         public string? NextCursorMark { get; set; }
+
+        [SolrFieldName("facets")]
+        public FacetResults Facets { get; set; } = new FacetResults();
     }
 }

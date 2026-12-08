@@ -1,8 +1,10 @@
 namespace SolrCoreIntegrationTests
 {
+    using System.Globalization;
     using System.Linq.Expressions;
     using Models;
     using SolrCore;
+    using SolrCore.Facets;
     using SolrCore.Linq;
     using SolrCore.Query;
     using SolrCore.QueryBuilder;
@@ -179,6 +181,106 @@ namespace SolrCoreIntegrationTests
             Assert.That(products.Select(product => product.Name), Is.EqualTo(new[] { "Expensive" }));
         }
 
+        [Test]
+        public async Task AsAsyncEnumerable_WhenPricesTieAcrossPages_ReturnsEveryProductOnceInOrder()
+        {
+            var expected = _catalog
+                .Where(product => product.Price != null)
+                .OrderBy(product => product.Price)
+                .ThenBy(product => product.Id, StringComparer.Ordinal)
+                .Select(product => product.Id)
+                .ToList();
+
+            var ids = await ReadIdsAsync(Catalog().Where(product => product.Price != null).OrderBy(product => product.Price).AsAsyncEnumerable(pageSize: 3));
+
+            Assert.That(ids, Is.EqualTo(expected));
+        }
+
+        [Test]
+        public async Task AsAsyncEnumerable_WithASearchAndNoSort_ReturnsEveryMatch()
+        {
+            var expected = _catalog.Where(product => product.Price > 10).Select(product => product.Id);
+
+            var ids = await ReadIdsAsync(SolrServer.Products.Search(product => product.Tag == _catalogTag && product.Price > 10).AsAsyncEnumerable(pageSize: 2));
+
+            Assert.That(ids, Is.EquivalentTo(expected));
+        }
+
+        [Test]
+        public async Task AsAsyncEnumerable_WithTake_StopsAfterThatManyProducts()
+        {
+            var ids = await ReadIdsAsync(Catalog().OrderBy(product => product.Name).Take(5).AsAsyncEnumerable(pageSize: 2));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ids, Has.Count.EqualTo(5));
+                Assert.That(ids, Is.Unique);
+            });
+        }
+
+        [Test]
+        public async Task FacetBy_WithTermsFacets_CountsTheSameAsCSharp()
+        {
+            var expectedTags = _catalog
+                .SelectMany(product => product.Tags ?? new List<string>())
+                .GroupBy(tag => tag)
+                .Select(group => new FacetBucket(group.Key, group.Count()))
+                .OrderByDescending(bucket => bucket.Count);
+
+            var response = await Catalog().FacetBy(product => product.Tags).FacetBy(product => product.Name, TermsFacet.AllValues).Take(0).ToResponseAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(response.Facets.Count, Is.EqualTo(_catalog.Count));
+                Assert.That(response.GetBuckets(product => product.Tags), Is.EqualTo(expectedTags));
+                Assert.That(response.GetBuckets(product => product.Name), Has.Count.EqualTo(_catalog.Count(product => product.Name != null)));
+                Assert.That(response.Response.Docs, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task FacetByRange_WithPrices_CountsEachRangeLikeCSharp()
+        {
+            var starts = new[] { 0.0, 50.0, 100.0, 150.0 };
+            var expected = starts.Select(start => new FacetBucket(start.ToString("0.0", CultureInfo.InvariantCulture), _catalog.Count(product => product.Price >= start && product.Price < start + 50)));
+
+            var response = await Catalog().FacetByRange(product => product.Price, 0, 200, 50).Take(0).ToResponseAsync();
+
+            Assert.That(response.GetBuckets(product => product.Price), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public async Task FacetByRange_WithMonths_CountsEachMonthLikeCSharp()
+        {
+            var months = Enumerable.Range(0, 6).Select(month => new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(month)).ToArray();
+            var expected = months.Select(month => new FacetBucket(month.ToSolrValue(), _catalog.Count(product => product.CreatedDate >= month && product.CreatedDate < month.AddMonths(1))));
+
+            var response = await Catalog().FacetByRange(product => product.CreatedDate, months[0], months[^1].AddMonths(1), "+1MONTH").Take(0).ToResponseAsync();
+
+            Assert.That(response.GetBuckets(product => product.CreatedDate), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public async Task FacetByQuery_WhenCalled_CountsTheMatchesLikeCSharp()
+        {
+            var response = await Catalog().FacetByQuery("cheap", product => product.Price < 10).Take(0).ToResponseAsync();
+
+            Assert.That(response.Facets.GetCount("cheap"), Is.EqualTo(_catalog.Count(product => product.Price < 10)));
+        }
+
+        [Test]
+        public async Task GetAsync_WithAJsonFacetOnAPropertyName_ReturnsTheBuckets()
+        {
+            var query = new QueryBuilder(
+                new FQ(new ByField(nameof(Product.Tag), _catalogTag)),
+                new Rows(0),
+                new JsonFacet(new TermsFacet("tags", nameof(Product.Tags))));
+
+            var response = await SolrServer.Products.GetAsync(query);
+
+            Assert.That(response.Facets.GetBuckets("tags").Select(bucket => bucket.Value), Is.EquivalentTo(new[] { "red", "sport" }));
+        }
+
         private SolrQuery<string, Product> Catalog()
         {
             return SolrServer.Products.Where(product => product.Tag == _catalogTag);
@@ -195,6 +297,17 @@ namespace SolrCoreIntegrationTests
                 CreatedDate = createdDate,
                 Tags = tags.Length == 0 ? null : tags.ToList()
             };
+        }
+
+        private static async Task<List<string>> ReadIdsAsync(IAsyncEnumerable<Product> products)
+        {
+            var ids = new List<string>();
+            await foreach (var product in products)
+            {
+                ids.Add(product.Id);
+            }
+
+            return ids;
         }
 
         private static TestCaseData Case(Expression<Func<Product, bool>> predicate, string name)

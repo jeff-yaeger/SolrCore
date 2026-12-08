@@ -48,15 +48,29 @@ namespace SolrCoreWeb.Controllers
         [HttpGet("Search")]
         public async Task<IActionResult> Search(string? name, double? maxPrice)
         {
-            var items = await _solrRepository
+            var response = await _solrRepository
                 .Where(item => name == null || item.Name == name)
                 .Where(item => maxPrice == null || item.Price <= maxPrice)
                 .OrderBy(item => item.Price)
                 .ThenByDescending(item => item.CreatedDate)
+                .FacetBy(item => item.Type)
+                .FacetByRange(item => item.Price, 0, 200, 50)
                 .Take(10)
-                .ToListAsync();
+                .ToResponseAsync();
 
-            return Ok(items);
+            return Ok(new
+            {
+                response.Response.NumFound,
+                Items = response.Response.Docs,
+                Types = response.GetBuckets(item => item.Type),
+                Prices = response.GetBuckets(item => item.Price)
+            });
+        }
+
+        [HttpGet("Export")]
+        public IAsyncEnumerable<Item> Export()
+        {
+            return _solrRepository.Where(item => item.Active).OrderBy(item => item.CreatedDate).AsAsyncEnumerable(pageSize: 500);
         }
 
         [HttpGet("GetParents")]
