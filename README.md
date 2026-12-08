@@ -288,7 +288,10 @@ foreach (var brand in brands)
 - Value is text, the way Solr sends it: "Trek" or "20.0". Documents without the field share one group whose Value is null.
 - CountAsync returns the number of groups.
 - Group by a field with one value per document. Grouping by a field like `_ss` throws a SolrException, because Solr can't group by fields with more than one value.
-- **On SolrCloud, the group count can be too high.** Each shard counts its own groups, so a value on two shards is counted twice. In testing, 20 documents with 2 prices on 2 shards reported 4 groups. The groups and each group's NumFound are still right. Solr only counts exactly when every document with the same value is on the same shard.
+- **On SolrCloud, groups are only complete when every document with the same value is on the same shard.** Otherwise:
+  - The group count can be too high, because each shard counts its own groups and a value on two shards is counted twice. In testing, 20 documents with 2 prices on 2 shards reported 4 groups.
+  - A group can be missing documents, and its NumFound can be too low. Solr only asks a shard for a group's documents if that shard ranked the group in its own top groups. In testing, a price with one document on each shard came back with one document and a NumFound of 1.
+  - To keep each value on one shard, start the id with the value and a `!`, like `Trek!` followed by a Guid. SolrCloud's default router puts ids with the same prefix on the same shard.
 - With QueryBuilder, add `new Group(nameof(Item.Brand), limit: 3)` and read `response.GetGroups(nameof(Item.Brand))`.
 
 ### Vector search

@@ -266,7 +266,10 @@ namespace SolrCore.Linq
             return Copy(highlights: [.. _highlights.Where(existing => existing.FieldName != highlight.FieldName), highlight]);
         }
 
-        /// <summary>Groups the matches by a property's value. Skip and Take then count groups.</summary>
+        /// <summary>
+        /// Groups the matches by a property's value. Skip and Take then count groups. On SolrCloud, a group can be missing documents
+        /// and the group count can be too high, unless every document with the same value is on the same shard.
+        /// </summary>
         /// <typeparam name="TValue">The type of the property.</typeparam>
         /// <param name="field">The property, like <c>item =&gt; item.Price</c>.</param>
         /// <param name="perGroup">How many documents to return in each group.</param>
