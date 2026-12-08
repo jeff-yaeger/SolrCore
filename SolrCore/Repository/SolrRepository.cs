@@ -15,6 +15,7 @@ namespace SolrCore.Repository
     public class SolrRepository<TKey, TEntity> : ISolrRepository<TKey, TEntity> where TEntity : class where TKey : IEquatable<TKey>
     {
         private const string IdField = "id";
+        private const int IdsPerQuery = 500;
         private readonly SolrRepositoryOptions _options;
         private readonly ISolrSerializer _serializer;
         private readonly ISolrConnection _solrConnection;
@@ -224,14 +225,21 @@ namespace SolrCore.Repository
 
         private async Task<ISet<TKey>> GetIdsInUseAsync(IEnumerable<ISolrId<TKey>> documents, CancellationToken cancellationToken)
         {
-            var idQueries = documents.Select(document => (IQuery)new ByField(IdField, document.Id)).ToArray();
-            var query = new QueryBuilder(
-                new Q(new SameOperatorQuery(idQueries)),
-                new QOperator(),
-                new FL(new Fields(IdField)));
+            var idsInUse = new HashSet<TKey>();
+            foreach (var batch in documents.Chunk(IdsPerQuery))
+            {
+                var idQueries = batch.Select(document => (IQuery)new ByField(IdField, document.Id)).ToArray();
+                var query = new QueryBuilder(
+                    new Q(new SameOperatorQuery(idQueries)),
+                    new QOperator(),
+                    new FL(new Fields(IdField)),
+                    new Rows(batch.Length));
 
-            var response = await QueryAsync<IdResponse<TKey>>(query, new Builder(), cancellationToken).ConfigureAwait(false);
-            return new HashSet<TKey>(response.Response.Docs.Select(document => document.Id));
+                var response = await QueryAsync<IdResponse<TKey>>(query, new Builder(), cancellationToken).ConfigureAwait(false);
+                idsInUse.UnionWith(response.Response.Docs.Select(document => document.Id));
+            }
+
+            return idsInUse;
         }
     }
 }

@@ -175,6 +175,21 @@ namespace SolrCoreIntegrationTests
         }
 
         [Test]
+        public async Task GetAsync_WhenQueryHasSeveralClauses_ReturnsEveryMatchButNotSoftDeletedOnes()
+        {
+            var deleted = NewProduct("Deleted");
+            await SolrServer.Products.AddRangeAsync(new[] { NewProduct("One"), NewProduct("Two"), deleted }, SolrCommit.Soft);
+            await SolrServer.Products.DeleteAsync<Product>(deleted.Id, SolrCommit.Soft);
+
+            var response = await SolrServer.Products.GetAsync(TaggedQuery(new SameOperatorQuery(
+                new ByField(nameof(Product.Name), "One"),
+                new ByField(nameof(Product.Name), "Two"),
+                new ByField(nameof(Product.Name), "Deleted"))));
+
+            Assert.That(response.Response.Docs.Select(product => product.Name), Is.EquivalentTo(new[] { "One", "Two" }));
+        }
+
+        [Test]
         public async Task DeleteAsync_WhenQueryMatchesSoftDeleteDocuments_HidesEveryMatch()
         {
             await SolrServer.Products.AddRangeAsync(new[] { NewProduct("One"), NewProduct("Two") }, SolrCommit.Soft);

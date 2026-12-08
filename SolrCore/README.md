@@ -11,7 +11,7 @@ Then inject ISolrRepository<string, Item> wherever you need it. The full guide, 
 
 To fill in created and updated values before every write, add [Ebasoft.SolrCore.EntityDefaults](https://www.nuget.org/packages/Ebasoft.SolrCore.EntityDefaults).
 
-Tested against Solr 9.11 and 10.1.
+Tested against Solr 9.11 and 10.1, standalone and SolrCloud.
 
 Changes:
 
@@ -51,6 +51,7 @@ Changed:
 - Queries are sent as a form POST, so long queries and special characters work.
 - Deleting by id uses Solr's delete by id, which also removes nested documents.
 - Dates are sent in UTC and keep their milliseconds.
+- SameOperatorQuery puts a space between its clauses.
 
 Fixed:
 
@@ -60,6 +61,8 @@ Fixed:
 - Fixed range updates losing values set by the entity setter when given something like items.Select(...).
 - Fixed GetAsync<TResult> not translating field names.
 - Fixed failed requests silently returning false or an empty result.
+- Fixed queries with several clauses only matching the last clause when the type had a default query, like soft delete's active filter.
+- Fixed overwrite protection failing on batches over 1,024 documents.
 
 v8.0.0 -
 
