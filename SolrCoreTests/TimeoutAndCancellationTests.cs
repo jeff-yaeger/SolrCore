@@ -82,6 +82,26 @@ namespace SolrCoreTests
             Assert.That(_silentSolr.ConnectionCount, Is.Zero);
         }
 
+        [Test]
+        public async Task GetAsync_WhenSolrDropsTheConnection_ThrowsHttpRequestExceptionAndTheNextRequestWorks()
+        {
+            using var droppingSolr = new DroppingSolrServer(connectionsToDrop: 1);
+            var services = new ServiceCollection();
+            services.AddSolrCore(options => options.BaseAddress = droppingSolr.Address)
+                .AddSolrRepository<string, PlainItem>("items");
+            using var provider = services.BuildServiceProvider();
+            var items = provider.GetRequiredService<ISolrRepository<string, PlainItem>>();
+
+            var dropped = await Assert.CatchAsync<HttpRequestException>(() => items.GetAsync(new QueryBuilder()));
+            var afterwards = await items.GetAsync(new QueryBuilder());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(dropped, Is.Not.Null);
+                Assert.That(afterwards.Response.NumFound, Is.Zero);
+            });
+        }
+
         private ServiceProvider CreateServices(TimeSpan timeout)
         {
             var services = new ServiceCollection();

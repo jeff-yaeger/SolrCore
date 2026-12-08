@@ -66,17 +66,13 @@ namespace SolrCoreWeb.Controllers
         public async Task<IActionResult> GetChildren()
         {
             var query = new QueryBuilder(
-                new Q(new ChildOf(
-                        minusNestPath: new MinusNestPath(new NestPath(Item.Translations[nameof(Item.Children)])),
-                        plusNestPath: new PlusNestPath(
-                            new NestPath(Item.Translations[nameof(Item.Children)]),
-                            new ByRange<SolrChild2>(nameof(SolrChild2.Price), "0", "30"))
-                    )
-                )
-                , new Rows(10)
-            );
+                new Q(new ChildOf(parents: new ByField(nameof(Item.Active), true))),
+                new FQ(new PlusNestPath(
+                    new NestPath(Item.Translations[nameof(Item.Children)]),
+                    new ByRange<SolrChild2>(nameof(SolrChild2.Price), 0, 30))),
+                new Rows(10));
 
-            var response = await _solrRepository.GetAsync(query, true);
+            var response = await _solrRepository.GetAsync<SolrChild2>(query, true);
             return Ok(response);
         }
 

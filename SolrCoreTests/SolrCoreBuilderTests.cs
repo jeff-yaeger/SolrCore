@@ -245,5 +245,37 @@ namespace SolrCoreTests
                 .HttpClient.ConfigurePrimaryHttpMessageHandler(() => _primaryHandler);
             return services.BuildServiceProvider();
         }
+
+        [Test]
+        public async Task GetAsync_WhenAProxyReturnsAnHtmlErrorPage_ThrowsSolrExceptionWithTheReadableTitle()
+        {
+            _primaryHandler.StatusCode = HttpStatusCode.BadGateway;
+            _primaryHandler.ResponseContent = "<html><head><title>502 Bad Gateway</title></head><body><center><h1>502 Bad Gateway</h1></center><hr><center>nginx</center></body></html>";
+            using var provider = CreateServicesWithRows(serverRows: null, repositoryRows: null);
+
+            var exception = await Assert.ThrowsAsync<SolrException>(() => provider.GetRequiredService<ISolrRepository<string, PlainItem>>().GetAsync(new QueryBuilder()));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(exception?.StatusCode, Is.EqualTo(HttpStatusCode.BadGateway));
+                Assert.That(exception?.SolrMessage, Is.EqualTo("502 Bad Gateway"));
+            });
+        }
+
+        [Test]
+        public async Task GetAsync_WhenTheResponseIsOkButNotJson_ThrowsSolrExceptionThatSaysSo()
+        {
+            _primaryHandler.StatusCode = HttpStatusCode.OK;
+            _primaryHandler.ResponseContent = "<html><head><title>Sign in</title></head><body>Please sign in</body></html>";
+            using var provider = CreateServicesWithRows(serverRows: null, repositoryRows: null);
+
+            var exception = await Assert.ThrowsAsync<SolrException>(() => provider.GetRequiredService<ISolrRepository<string, PlainItem>>().GetAsync(new QueryBuilder()));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(exception?.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+                Assert.That(exception?.SolrMessage, Does.Contain("not JSON").And.Contain("Sign in"));
+            });
+        }
     }
 }

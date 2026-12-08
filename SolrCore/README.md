@@ -38,6 +38,9 @@ Breaking changes:
 - Rows needs a number. new Rows() used to mean 100,000.
 - A null value in ByField throws an ArgumentNullException. It used to send a query Solr couldn't read.
 - IQuote has a new RenderQuoted method. This only matters if you wrote your own IQuote.
+- Default queries with And, like soft delete's active check, are sent as filter queries (fq) instead of being added to your query. Results are the same, but they no longer change the score.
+- ParentWhich and ChildOf without a parent filter use every top-level document. They used to use every document, which Solr rejected or matched nothing with.
+- Start can't be negative.
 
 Added:
 
@@ -50,6 +53,7 @@ Added:
 - ByRange accepts numbers and dates, and a null or "*" bound is open.
 - Added DefaultRows to the server and repository options, so you can change how many results a query returns without adding Rows to every query.
 - Added NextCursorMark to SolrResponse.
+- Added a parents option to ChildOf, for choosing which parents to return the children of.
 
 Changed:
 
@@ -74,6 +78,10 @@ Fixed:
 - Fixed SameOperatorQuery permanently switching its ByField queries to quoted.
 - Fixed an empty string in ByField sending a query Solr couldn't read.
 - Fixed soft deletes by query and DeleteAll stopping at 100,000 documents. They now page through every match.
+- Fixed ParentWhich and ChildOf failing with a syntax error when the type had a default query, like soft delete's active check.
+- Fixed MinusNestPath changing the NestPath passed to it, which added an extra /* each time it was reused.
+- Fixed HTML error pages, from Solr or a proxy, filling the SolrException message with raw HTML.
+- Fixed a 200 OK response that isn't JSON throwing a confusing JsonException.
 
 v8.0.0 -
 

@@ -15,5 +15,8 @@ namespace SolrCoreIntegrationTests.Models
 
         [SolrFieldName("active_b")]
         public IUpdate? Active { get; set; }
+
+        [SolrFieldName("parts")]
+        public IUpdate? Parts { get; set; }
     }
 }

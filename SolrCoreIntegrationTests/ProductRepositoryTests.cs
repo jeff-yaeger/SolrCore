@@ -269,7 +269,12 @@ namespace SolrCoreIntegrationTests
         {
             var exception = (await Assert.ThrowsAsync<SolrException>(() => SolrServer.MissingCore.AddAsync(new MissingCoreDocument())))!;
 
-            Assert.That(exception.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+            Assert.Multiple(() =>
+            {
+                Assert.That(exception.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+                Assert.That(exception.SolrMessage, Does.Not.Contain("<").And.Not.Contain("License"));
+                Assert.That(exception.SolrMessage, Has.Length.LessThan(300));
+            });
         }
 
         [Test]

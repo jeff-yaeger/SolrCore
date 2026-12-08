@@ -22,10 +22,13 @@ namespace SolrCoreIntegrationTests
         public static ISolrRepository<string, MissingCoreDocument> MissingCore => GetRepository<MissingCoreDocument>();
         public static ISolrRepository<string, Ticket> Tickets => GetRepository<Ticket>();
 
+        public static bool IsSolrCloud { get; private set; }
+
         [OneTimeSetUp]
         public async Task StartAsync()
         {
             await WaitForSolrAsync(new Uri(Address, $"solr/{CoreName}/admin/ping"), "docker compose up -d", response => response.IsSuccessStatusCode);
+            IsSolrCloud = await IsRunningAsSolrCloudAsync();
 
             var serviceCollection = new ServiceCollection();
             serviceCollection.AddLogging();
@@ -53,6 +56,13 @@ namespace SolrCoreIntegrationTests
             {
                 await _services.DisposeAsync();
             }
+        }
+
+        private static async Task<bool> IsRunningAsSolrCloudAsync()
+        {
+            using var client = new HttpClient();
+            var systemInfo = await client.GetStringAsync(new Uri(Address, "solr/admin/info/system?wt=json"));
+            return systemInfo.Contains("\"mode\":\"solrcloud\"");
         }
 
         private static ISolrRepository<string, TEntity> GetRepository<TEntity>() where TEntity : class

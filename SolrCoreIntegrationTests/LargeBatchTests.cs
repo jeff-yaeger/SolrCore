@@ -92,7 +92,7 @@ namespace SolrCoreIntegrationTests
         public async Task GetAsync_WhenQueryIsOverFiftyThousandCharacters_ReturnsTheMatches()
         {
             var names = Enumerable.Range(0, 1_000).Select(number => $"A product name long enough to make the query big {number}").ToArray();
-            await SolrServer.Products.AddRangeAsync(names.Select(NewProduct), SolrCommit.Hard);
+            await SolrServer.Products.AddRangeAsync(names.Select(name => NewProduct(name)), SolrCommit.Hard);
             var byName = names.Select(name => (IQuery)new ByField(nameof(Product.Name), name)).ToArray();
             var query = TaggedQuery(new Q(new SameOperatorQuery(byName)), new QOperator(QueryOperator.Or), new Rows(0));
 
@@ -118,12 +118,13 @@ namespace SolrCoreIntegrationTests
             Assert.That(counts, Has.All.EqualTo(201));
         }
 
-        private Product NewProduct(string name)
+        private Product NewProduct(string name, int? quantity = null)
         {
             return new Product
             {
                 Tag = _tag,
                 Name = name,
+                Quantity = quantity,
                 CreatedDate = DateTime.UtcNow
             };
         }
@@ -167,6 +168,27 @@ namespace SolrCoreIntegrationTests
                 Assert.That(response.Response.NumFound, Is.EqualTo(15));
                 Assert.That(response.Response.Docs, Has.Count.EqualTo(10));
             });
+        }
+
+        [Test]
+        public async Task GetAsync_WhenPagingDeepIntoTwentyThousandDocuments_ReturnsTheRightPage()
+        {
+            await SolrServer.Products.AddRangeAsync(Enumerable.Range(0, 20_000).Select(number => NewProduct($"Product {number}", quantity: number)), SolrCommit.Hard);
+
+            var lastPartialPage = await GetPageAsync(start: 19_995, rows: 10);
+            var pastTheEnd = await GetPageAsync(start: 20_000, rows: 10);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(lastPartialPage.Response.Docs.Select(product => product.Quantity), Is.EqualTo(new int?[] { 19_995, 19_996, 19_997, 19_998, 19_999 }));
+                Assert.That(pastTheEnd.Response.Docs, Is.Empty);
+                Assert.That(pastTheEnd.Response.NumFound, Is.EqualTo(20_000));
+            });
+        }
+
+        private async Task<SolrCore.Models.SolrResponse<Product>> GetPageAsync(int start, int rows)
+        {
+            return await SolrServer.Products.GetAsync(TaggedQuery(new Q(new AllQuery()), new Sort(nameof(Product.Quantity)), new Start(start), new Rows(rows)));
         }
     }
 }

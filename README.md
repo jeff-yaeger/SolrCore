@@ -121,6 +121,18 @@ A query without Rows returns 10 results, the same as Solr's own default. NumFoun
 
 Deletes don't depend on this setting. When SolrCore looks up which documents to soft delete, it pages through every match.
 
+### Paging deep into results
+
+Start and Rows are fine for the first few hundred pages. A Start past the last result returns no documents, and NumFound still tells you how many matched.
+
+Be careful with very large Start values:
+
+- Solr has to collect start + rows results to return one page, so each page gets slower and uses more memory the deeper you go.
+- On SolrCloud, one query with a huge Start can crash Solr. In testing, start=1,000,000,000 crashed a SolrCloud node with a 512 MB heap, even though only 20,000 documents existed. Standalone Solr handled the same query fine.
+- On SolrCloud, start + rows must also be less than 2,147,483,647, or Solr rejects the query.
+
+If users can pick any page number, set a maximum page in your app. To go through every result, use cursor paging. SolrCore already uses it inside deletes, and a public way to use it is planned.
+
 ### Empty and missing values
 
 - An empty string searches for an empty value. Solr's default schema drops blank values when it saves a document, so with that schema an empty string matches nothing.
@@ -189,6 +201,7 @@ public class Product : SolrEntity<Product>, ISolrDocument<string>, ISolrSoftDele
 - Adding a product sets Active to true.
 - Deleting a product only sets Active to false. The rest of the document is kept.
 - To search everything, including deleted products, pass ignoreDefaultQueries: true to GetAsync.
+- The active check is sent to Solr as a filter, separate from your query, so it works with any query you write, including nested ones.
 
 If deleting needs to change more than Active, like who deleted it and when, make an update class that implements ISolrDeleteAsUpdate and fill it in with a write interceptor. The EntityDefaults add-on does this for you.
 
@@ -225,6 +238,15 @@ Timeouts and cancellation work the way they do everywhere else in .NET:
 - If Solr doesn't answer within the server's Timeout (100 seconds by default), you get a TaskCanceledException with a TimeoutException inside it.
 - If you cancel the CancellationToken, you get an OperationCanceledException and SolrCore stops waiting right away. If the token is already cancelled, nothing is sent.
 
+When something other than Solr answers:
+
+- If a proxy or load balancer returns an HTML error page, the SolrException has the page's title or text, like "502 Bad Gateway", not the raw HTML.
+- If the response is 200 OK but isn't JSON, like a login page, you get a SolrException that says the response wasn't JSON.
+
+When Solr can't be reached, for example while it restarts, you get an HttpRequestException. You don't need to reset anything. The next request reconnects on its own once Solr is back.
+
+If you add automatic retries, keep in mind that SolrCore sends updates and queries as POST requests, so a retry policy will retry both. Searches and adds are safe to send twice. Atomic updates like Increment, Add and Remove aren't, because Solr would apply them twice.
+
 ## Nested documents
 
 A property that holds another document, or a list of them, is saved as nested documents in Solr. For example, give Item a list of parts:
@@ -234,18 +256,57 @@ A property that holds another document, or a list of them, is saved as nested do
 public List<Part>? Parts { get; set; }
 ```
 
-ParentWhich finds parents by their children. This finds items with a part that costs 100 or more:
+**Finding parents by their children.** ParentWhich finds items with a part that costs 100 or more:
 
 ```csharp
 var parentsWithExpensiveParts = new QueryBuilder(
     new Q(new ParentWhich(
-        minusNestPath: new MinusNestPath(new NestPath()),
         plusNestPath: new PlusNestPath(
             new NestPath(Item.Translations[nameof(Item.Parts)]),
             new ByRange<Part>(nameof(Part.Price), 100, null)))));
 
-var response = await _items.GetAsync(parentsWithExpensiveParts, ignoreDefaultQueries: true);
+var response = await _items.GetAsync(parentsWithExpensiveParts);
 ```
+
+**Finding the children of a parent.** ChildOf returns the parts of the item you pick with parents. Filter the parts themselves with FQ.
+
+```csharp
+var cheapPartsOfOneItem = new QueryBuilder(
+    new Q(new ChildOf(parents: new ByField("id", itemId))),
+    new FQ(new ByRange<Part>(nameof(Part.Price), null, 20)));
+
+var parts = await _items.GetAsync<Part>(cheapPartsOfOneItem, ignoreDefaultQueries: true);
+```
+
+- The results are parts, so read them with GetAsync<Part>.
+- Pass ignoreDefaultQueries: true. A default query like soft delete's active check would otherwise be applied to the parts, which don't have that field.
+- Without a filter for all parents, ParentWhich and ChildOf use every top-level document, which is what you want unless your parents are nested too.
+- Put other conditions in FQ, not in Q. Solr can't combine a ParentWhich or ChildOf query with anything else inside Q.
+
+**Changing children.**
+
+- To change one child with an atomic update, include the parent's id in Solr's _root_ field. Without it, Solr refuses the update.
+
+  ```csharp
+  public class PartUpdate : ISolrDocument<string>
+  {
+      [SolrFieldName("id")]
+      public string Id { get; set; } = string.Empty;
+
+      [SolrFieldName("_root_")]
+      public string? ParentId { get; set; }
+
+      [SolrFieldName("price_d")]
+      public IUpdate? Price { get; set; }
+  }
+
+  await _items.UpdateAsync(new PartUpdate { Id = partId, ParentId = itemId, Price = new Set(25.0) });
+  ```
+
+  Always set _root_ on SolrCloud. Without it, standalone Solr refuses the update, but SolrCloud may send it to a different shard, report success and save a stray copy of the child as its own document.
+
+- To add a child, update the parent with `Parts = new Add(new[] { newPart })`.
+- To remove a child, update the parent with `Parts = new Remove(new Part { Id = partId })`. Deleting a child by its id doesn't work: Solr says it succeeded but keeps the child.
 
 ## More setup options
 

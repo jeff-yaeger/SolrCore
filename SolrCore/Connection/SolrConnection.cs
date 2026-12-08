@@ -3,9 +3,11 @@ namespace SolrCore.Connection
     using System;
     using System.Collections.Generic;
     using System.Linq;
+    using System.Net;
     using System.Net.Http;
     using System.Text;
     using System.Text.Json;
+    using System.Text.RegularExpressions;
     using System.Threading;
     using System.Threading.Tasks;
     using Microsoft.Extensions.Logging;
@@ -14,6 +16,10 @@ namespace SolrCore.Connection
     public class SolrConnection : ISolrConnection
     {
         private const int MaximumErrorLength = 1000;
+        private static readonly Regex HtmlTitle = new Regex(@"<title>\s*(.*?)\s*</title>", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
+        private static readonly Regex HtmlComments = new Regex("<!--.*?-->", RegexOptions.Singleline | RegexOptions.Compiled);
+        private static readonly Regex HtmlTags = new Regex("<[^>]*>", RegexOptions.Compiled);
+        private static readonly Regex Whitespace = new Regex(@"\s+", RegexOptions.Compiled);
 
         private readonly IHttpClientFactory _factory;
         private readonly string _httpClientName;
@@ -56,7 +62,19 @@ namespace SolrCore.Connection
             using var content = new FormUrlEncodedContent(parameters);
             using var response = await GetClient().PostAsync(requestPath, content, cancellationToken).ConfigureAwait(false);
             await ThrowIfFailedAsync(response, requestPath, cancellationToken).ConfigureAwait(false);
-            return await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            var responseContent = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            if (!LooksLikeJson(responseContent))
+            {
+                throw new SolrException(response.StatusCode, requestPath, $"The response was not JSON: {ReadSolrErrorMessage(responseContent, response.ReasonPhrase)}");
+            }
+
+            return responseContent;
+        }
+
+        private static bool LooksLikeJson(string content)
+        {
+            var trimmedContent = content.TrimStart();
+            return trimmedContent.StartsWith('{') || trimmedContent.StartsWith('[');
         }
 
         private static async Task ThrowIfFailedAsync(HttpResponseMessage response, string requestPath, CancellationToken cancellationToken)
@@ -78,13 +96,26 @@ namespace SolrCore.Connection
                 return jsonErrorMessage;
             }
 
-            if (string.IsNullOrWhiteSpace(responseContent))
+            var readableContent = responseContent.TrimStart().StartsWith('<') ? ReadHtmlText(responseContent) : responseContent.Trim();
+            if (string.IsNullOrWhiteSpace(readableContent))
             {
                 return reasonPhrase ?? string.Empty;
             }
 
-            var trimmedContent = responseContent.Trim();
-            return trimmedContent.Length <= MaximumErrorLength ? trimmedContent : trimmedContent[..MaximumErrorLength];
+            return readableContent.Length <= MaximumErrorLength ? readableContent : readableContent[..MaximumErrorLength];
+        }
+
+        private static string ReadHtmlText(string html)
+        {
+            var title = HtmlTitle.Match(html);
+            if (title.Success && title.Groups[1].Value.Length > 0)
+            {
+                return WebUtility.HtmlDecode(title.Groups[1].Value);
+            }
+
+            var withoutComments = HtmlComments.Replace(html, " ");
+            var withoutTags = HtmlTags.Replace(withoutComments, " ");
+            return WebUtility.HtmlDecode(Whitespace.Replace(withoutTags, " ").Trim());
         }
 
         private static string? TryReadJsonErrorMessage(string responseContent)

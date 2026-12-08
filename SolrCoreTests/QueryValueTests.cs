@@ -117,5 +117,15 @@ namespace SolrCoreTests
 
             Assert.That(exception?.Message, Does.Contain("-field_name:*"));
         }
+
+        [Test]
+        public void StartAndRows_WhenNegative_ThrowBeforeAnythingIsSent()
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.Throws<ArgumentOutOfRangeException>(() => new Start(-1));
+                Assert.Throws<ArgumentOutOfRangeException>(() => new Rows(-1));
+            });
+        }
     }
 }

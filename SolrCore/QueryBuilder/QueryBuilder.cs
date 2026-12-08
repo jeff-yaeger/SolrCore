@@ -92,6 +92,18 @@ namespace SolrCore.QueryBuilder
             return parameters;
         }
 
+        private static IEnumerable<FQ> GetDefaultFilters(Builder dto)
+        {
+            if (dto.IgnoreDefaultQueries || dto.DefaultQueries == null)
+            {
+                return Enumerable.Empty<FQ>();
+            }
+
+            return dto.DefaultQueries
+                .Where(defaultQuery => defaultQuery.Operator == QueryOperator.And)
+                .Select(defaultQuery => new FQ(defaultQuery.Query));
+        }
+
         private IEnumerable<IBuilder> GetParametersInOrder(Builder dto)
         {
             if (_fields != null)
@@ -102,6 +114,11 @@ namespace SolrCore.QueryBuilder
             foreach (var filterQuery in _filterQueries)
             {
                 yield return filterQuery;
+            }
+
+            foreach (var defaultFilter in GetDefaultFilters(dto))
+            {
+                yield return defaultFilter;
             }
 
             if (_operator != null)

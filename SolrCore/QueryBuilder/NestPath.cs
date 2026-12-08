@@ -23,6 +23,13 @@ namespace SolrCore.QueryBuilder
             }
         }
 
+        internal NestPath CopyWithMinusStyle()
+        {
+            var copy = new NestPath((string[])_paths.Clone());
+            copy.ChangeStyle(NestPathStyle.Minus);
+            return copy;
+        }
+
         public override string Render(Builder dto)
         {
             return Render(Build, dto);
