@@ -4,7 +4,7 @@ A lightweight Apache Solr client for .NET 8, 9, 10 and 11. It talks to Solr in J
 
 - NuGet: [Ebasoft.SolrCore](https://www.nuget.org/packages/Ebasoft.SolrCore)
 - Optional add-on: [Ebasoft.SolrCore.EntityDefaults](https://www.nuget.org/packages/Ebasoft.SolrCore.EntityDefaults)
-- Tested against Solr 9.11 and 10.1
+- Tested against Solr 9.11 and 10.1, standalone and SolrCloud
 
 ## Why SolrCore
 
@@ -172,6 +172,11 @@ catch (SolrException exception)
 }
 ```
 
+Timeouts and cancellation work the way they do everywhere else in .NET:
+
+- If Solr doesn't answer within the server's Timeout (100 seconds by default), you get a TaskCanceledException with a TimeoutException inside it.
+- If you cancel the CancellationToken, you get an OperationCanceledException and SolrCore stops waiting right away. If the token is already cancelled, nothing is sent.
+
 ## Nested documents
 
 A property that holds another document, or a list of them, is saved as nested documents in Solr. For example, give Item a list of parts:
@@ -210,10 +215,19 @@ var response = await _items.GetAsync(parentsWithExpensiveParts, ignoreDefaultQue
   ```
 
 - **Settings from appsettings.json.** `AddSolrCore(options => builder.Configuration.GetSection("Solr").Bind(options))`
-- **Authentication, retries or other HTTP settings.** Each server has its own HttpClient, which you can reach through `.HttpClient` on the builder.
+- **Basic authentication.** Each server has its own HttpClient, which you can reach through `.HttpClient` on the builder. Add the login there. Keep the password in your configuration, not in code.
+
+  ```csharp
+  var credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{userName}:{password}"));
+  builder.Services.AddSolrCore(options => options.BaseAddress = new Uri("http://localhost:8983/"))
+      .AddSolrRepository<string, Item>("items")
+      .HttpClient.ConfigureHttpClient(client => client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", credentials));
+  ```
+
+- **Retries or other HTTP settings.** Use the same `.HttpClient`, for example with Microsoft.Extensions.Http.Resilience.
 - **Your own serializer or write hook.** Use `.UseSerializer<T>()` and `.UseWriteInterceptor<T>()`.
 - **Created and updated values.** The Ebasoft.SolrCore.EntityDefaults add-on runs an EbaSoft.EntityDefaults entity setter before every write: `.AddEntityDefaults<EntitySetter>()`.
-- **Overwrite protection.** If you want SolrCore to give new documents an id that isn't already in Solr, implement ISolrId and set UseOverwriteProtection = true on the repository. It costs an extra query on every add, so it's off by default.
+- **Overwrite protection.** If you want SolrCore to give new documents an id that isn't already in Solr, implement ISolrId and set UseOverwriteProtection = true on the repository. It costs an extra query for every 500 documents you add, so it's off by default.
 
 ## What's supported
 
@@ -223,7 +237,8 @@ Supported now:
 - Soft deletes
 - Nested documents and ParentWhich queries
 - Several cores and several Solr servers in one app
-- Solr 9 and Solr 10, in standalone (user-managed) mode
+- Solr 9 and Solr 10, standalone or SolrCloud
+- Basic authentication
 
 Not supported yet:
 
@@ -232,7 +247,6 @@ Not supported yet:
 - Cursor paging for very large result sets
 - Grouping
 - Vector search
-- SolrCloud collections. They may already work, since the URLs are the same, but they haven't been tested.
 
 ## Versions
 
@@ -243,6 +257,7 @@ The changelog is in [SolrCore/README.md](SolrCore/README.md).
 ## Working on SolrCore
 
 - Start Solr with `docker compose up -d`. Use `SOLR_VERSION=10 docker compose up -d -V` for Solr 10.
+- Two more Solr setups are there when you need them. `docker compose up -d solrcloud` starts SolrCloud with two shards on port 8984. `docker compose up -d solr-auth` starts Solr with basic authentication on port 8985. To run the tests against SolrCloud, set SOLRCORE_SOLR_URL to `http://localhost:8984/`.
 - Add `-V` whenever you switch Solr versions. It starts with empty cores, because Solr 9 can't open an index that Solr 10 wrote.
 - Run the tests with `dotnet test`. The integration tests are skipped if Solr isn't running.
 - The tests run on .NET 10 by default. To run them on another version, set TestTargetFrameworks to `net8.0;net9.0;net10.0;net11.0` and pass `--framework`. Run one version at a time, since they share the same Solr cores.
