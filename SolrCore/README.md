@@ -15,7 +15,9 @@ Tested against Solr 9.11 and 10.1, standalone and SolrCloud.
 
 Changes:
 
-v11.0.0 -
+v11.0.1 -
+
+Use this instead of 11.0.0. Version 11.0.0 went out without the last round of fixes, including the one where Set(null) wiped the whole document. The list below compares 11.0.1 with 8.0.0.
 
 This is a big release with breaking changes. If you're upgrading from 8.0.0 or earlier, go through this list first.
 
