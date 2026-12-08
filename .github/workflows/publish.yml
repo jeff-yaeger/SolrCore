@@ -31,7 +31,7 @@ jobs:
           fi
 
       - name: Start Solr
-        run: docker compose up -d
+        run: docker compose up -d solr solr-auth
 
       - run: dotnet build --configuration Release
 
