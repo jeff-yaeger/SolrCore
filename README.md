@@ -264,5 +264,5 @@ The changelog is in [SolrCore/README.md](SolrCore/README.md).
 - SolrCorePackageTests checks the real packages the way a user gets them. Run `dotnet pack SolrCore -o artifacts` and `dotnet pack SolrCore.EntityDefaults -o artifacts`, then `dotnet run --project SolrCorePackageTests --framework net10.0`. Delete SolrCorePackageTests/packages before running it again on a new pack of the same version, or it reuses the old one.
 - CI runs all of this on every .NET version against Solr 9 and 10, and the publish workflow runs it again before anything goes to NuGet.
 - Building for .NET 11 needs the .NET 11 SDK. Without it, set LibraryTargetFrameworks to `net8.0;net9.0;net10.0`.
-- Code style is in CODING_STYLE.md, writing style is in WRITING_STYLE.md, and the roadmap is in PLAN.md.
+- Code style rules are in .editorconfig, so your editor and the build both follow them.
 - The SolrCoreWeb project is a small sample app that uses the test and other_test cores from the Docker setup.
