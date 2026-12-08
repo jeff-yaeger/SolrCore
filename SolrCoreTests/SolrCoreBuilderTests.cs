@@ -277,5 +277,20 @@ namespace SolrCoreTests
                 Assert.That(exception?.SolrMessage, Does.Contain("not JSON").And.Contain("Sign in"));
             });
         }
+
+        [Test]
+        public async Task GetAsync_WhenItIsTheFirstUseOfASoftDeleteType_StillLeavesOutDeletedDocuments()
+        {
+            _primaryHandler.ResponseContent = "{\"response\":{\"numFound\":0,\"start\":0,\"docs\":[]}}";
+            var services = new ServiceCollection();
+            services.AddSolrCore(options => options.BaseAddress = new Uri("http://primary:8983/"))
+                .AddSolrRepository<string, NeverCreatedSoftDeleteItem>("items")
+                .HttpClient.ConfigurePrimaryHttpMessageHandler(() => _primaryHandler);
+            using var provider = services.BuildServiceProvider();
+
+            await provider.GetRequiredService<ISolrRepository<string, NeverCreatedSoftDeleteItem>>().GetAsync(new QueryBuilder());
+
+            Assert.That(_primaryHandler.Requests.Single().Content, Does.Contain("fq=active_b%3Atrue"));
+        }
     }
 }

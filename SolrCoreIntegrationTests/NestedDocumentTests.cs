@@ -105,19 +105,23 @@ namespace SolrCoreIntegrationTests
         }
 
         [Test]
-        public async Task UpdateAsync_WhenAChildUpdateHasNoParentId_ThrowsSolrExceptionThatSaysWhy()
+        public async Task UpdateAsync_WhenAChildUpdateHasNoParentId_LeavesTheChildUnchanged()
         {
-            if (SolrServer.IsSolrCloud)
-            {
-                Assert.Ignore("SolrCloud sends the update to the shard for the child's id. On another shard it succeeds and makes a stray copy of the child instead of failing.");
-            }
-
             var wheel = new Part { Name = "Wheel", Price = 50 };
-            await SolrServer.Products.AddAsync(NewProduct("Bike", wheel), SolrCommit.Soft);
+            var bike = NewProduct("Bike", wheel);
+            await SolrServer.Products.AddAsync(bike, SolrCommit.Soft);
 
-            var exception = await Assert.ThrowsAsync<SolrException>(() => SolrServer.Products.UpdateAsync(new PartUpdate { Id = wheel.Id, Price = new Set(99.0) }));
+            var exception = await CatchSolrExceptionAsync(() => SolrServer.Products.UpdateAsync(new PartUpdate { Id = wheel.Id, Price = new Set(99.0) }, SolrCommit.Soft));
 
-            Assert.That(exception?.SolrMessage, Does.Contain("_root_"));
+            var parts = await GetPartsAsync(bike.Id);
+            Assert.Multiple(() =>
+            {
+                Assert.That(parts.Single().Price, Is.EqualTo(50.0));
+                if (!SolrServer.IsSolrCloud)
+                {
+                    Assert.That(exception?.SolrMessage, Does.Contain("_root_"), "Standalone Solr refuses the update. SolrCloud may accept it on another shard and save a stray copy instead.");
+                }
+            });
         }
 
         [Test]
@@ -155,6 +159,19 @@ namespace SolrCoreIntegrationTests
                 CreatedDate = DateTime.UtcNow,
                 Parts = parts.ToList()
             };
+        }
+
+        private static async Task<SolrException?> CatchSolrExceptionAsync(Func<Task> update)
+        {
+            try
+            {
+                await update();
+                return null;
+            }
+            catch (SolrException exception)
+            {
+                return exception;
+            }
         }
 
         private static NestPath PartsPath()

@@ -3,6 +3,7 @@ namespace SolrCore.Repository
     using System;
     using System.Collections.Generic;
     using System.Linq;
+    using System.Runtime.CompilerServices;
     using System.Threading;
     using System.Threading.Tasks;
     using Connection;
@@ -34,6 +35,9 @@ namespace SolrCore.Repository
             _solrConnection = solrConnection;
             _serializer = serializer;
             _writeInterceptor = writeInterceptor;
+
+            // Default queries like soft delete are registered in the entity's static constructor, which .NET only runs once the entity type itself is used.
+            RuntimeHelpers.RunClassConstructor(typeof(TEntity).TypeHandle);
         }
 
         public async Task AddAsync(TEntity item, SolrCommit? commit = null, CancellationToken cancellationToken = default)
