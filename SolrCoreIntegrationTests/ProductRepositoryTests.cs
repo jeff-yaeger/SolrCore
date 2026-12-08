@@ -139,6 +139,24 @@ namespace SolrCoreIntegrationTests
         }
 
         [Test]
+        public async Task UpdateAsync_WhenSetValueIsNull_RemovesOnlyThatField()
+        {
+            var product = NewProduct("Bike", price: 2.5, quantity: 3);
+            await SolrServer.Products.AddAsync(product, SolrCommit.Soft);
+
+            await SolrServer.Products.UpdateAsync(new ProductUpdate { Id = product.Id, Quantity = new Set(null) }, SolrCommit.Soft);
+
+            var found = (await SolrServer.Products.GetAsync(TaggedQuery())).Response.Docs.Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(found.Quantity, Is.Null);
+                Assert.That(found.Name, Is.EqualTo("Bike"));
+                Assert.That(found.Price, Is.EqualTo(2.5));
+                Assert.That(found.Active, Is.True);
+            });
+        }
+
+        [Test]
         public async Task DeleteAsync_WhenTypeIsSoftDelete_HidesTheDocumentButKeepsItsFields()
         {
             var product = NewProduct("Bike", price: 2.5);

@@ -146,5 +146,20 @@ namespace SolrCoreTests
 
             Assert.That(queryBuilder.Render(_builder), Does.Contain("q=((name_s:\"Bike\" name_s:\"Car\") AND active_b:true)"));
         }
+
+        [Test]
+        public void Render_WhenAnOperatorQueryWasRenderedBefore_StillKeepsItsParentheses()
+        {
+            var nameIsAOrB = new ByField("Name", "a").Or(new ByField("Name", "b"));
+
+            var renderedAlone = nameIsAOrB.Render(new Builder(_translations));
+            var renderedInsideAQuery = new QueryBuilder(new Q(nameIsAOrB.And(new ByField("Type", 1)))).Render(new Builder(_translations));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(renderedAlone, Is.EqualTo("name_s:a OR name_s:b"));
+                Assert.That(renderedInsideAQuery, Does.Contain("q=((name_s:a OR name_s:b) AND type_i:1)"));
+            });
+        }
     }
 }

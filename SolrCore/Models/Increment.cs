@@ -1,5 +1,7 @@
 namespace SolrCore.Models
 {
+    using System.Text.Json.Serialization;
+
     public class Increment : IUpdate
     {
         public Increment(object value)
@@ -8,6 +10,7 @@ namespace SolrCore.Models
         }
 
         [SolrFieldName("inc")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public object Value { get; }
     }
 }

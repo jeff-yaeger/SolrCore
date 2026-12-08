@@ -63,6 +63,8 @@ Fixed:
 - Fixed failed requests silently returning false or an empty result.
 - Fixed queries with several clauses only matching the last clause when the type had a default query, like soft delete's active filter.
 - Fixed overwrite protection failing on batches over 1,024 documents.
+- Fixed new Set(null) wiping the whole document instead of clearing one field.
+- Fixed an Or or And query losing its parentheses after being rendered once, which changed what it matched if you used it again.
 
 v8.0.0 -
 

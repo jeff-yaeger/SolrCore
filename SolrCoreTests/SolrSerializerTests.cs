@@ -120,6 +120,16 @@ namespace SolrCoreTests
 
             Assert.That(result, Does.Contain("\"name_s\":\"Café \\\"Deluxe\\\" & more\""));
         }
+
+        [Test]
+        public void Serialize_WhenSetValueIsNull_WritesSetNullSoSolrRemovesOnlyThatField()
+        {
+            var update = new ItemUpdate { Id = "1", Description = new Set(null) };
+
+            var result = _serializer.Serialize(update);
+
+            Assert.That(result, Is.EqualTo("{\"description_s\":{\"set\":null},\"id\":\"1\"}"));
+        }
     }
 
     public class Item
