@@ -94,6 +94,54 @@ var query = new QueryBuilder(
 var startsWithBik = new Raw("name_s:Bik*");
 ```
 
+### How many results come back
+
+A query without Rows returns 10 results, the same as Solr's own default. NumFound still tells you how many matched in total. If 10 is too few for your app, change the default once instead of adding Rows to every query:
+
+- **For a whole server:** set DefaultRows next to BaseAddress in appsettings.json.
+
+  ```json
+  "Solr": {
+    "BaseAddress": "http://localhost:8983/",
+    "DefaultRows": 100
+  }
+  ```
+
+- **For one core:** set DefaultRows on its repository. It wins over the server's setting.
+
+  ```csharp
+  .AddSolrRepository<string, Item>(options =>
+  {
+      options.CoreName = "items";
+      options.DefaultRows = 50;
+  })
+  ```
+
+- **For one query:** add `new Rows(...)`. It always wins.
+
+Deletes don't depend on this setting. When SolrCore looks up which documents to soft delete, it pages through every match.
+
+### Empty and missing values
+
+- An empty string searches for an empty value. Solr's default schema drops blank values when it saves a document, so with that schema an empty string matches nothing.
+- A null value throws an ArgumentNullException before anything is sent to Solr. To find documents where a field is missing, use `new Raw("-name_s:*")`.
+
+### Dates
+
+- SolrCore sends every date to Solr in UTC.
+- A DateTime with Kind Local is converted to UTC first.
+- A DateTime with Kind Unspecified is treated as if it were already UTC, so 12:00 is stored as 12:00 UTC. If yours are in local time, set the Kind, or convert them before you save.
+- Dates read back from Solr always have Kind Utc.
+
+### Fields with more than one value
+
+If a Solr field holds more than one value, its property needs to be a list, like `List<string>`. If the property is a single string, reading the document throws a JsonException that names the field.
+
+This usually means the field's type in Solr isn't what you expected. When Solr's default schema sees a field name it doesn't know, it guesses the type, and it guesses that the field can hold several values. To avoid that:
+
+- Use a field name ending that says what you want. `name_s` is one string and `tags_ss` is a list of strings. The same goes for `_i` and `_is`, `_d` and `_ds`, and `_dt` and `_dts`.
+- Or define the field in your Solr schema before you add any documents.
+
 ## Updating
 
 Atomic updates change single fields and leave the rest of the document alone. Make a class with IUpdate properties for the fields you want to change. Fields left null aren't sent.

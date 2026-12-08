@@ -34,6 +34,10 @@ Breaking changes:
 - GetAsync takes a QueryBuilder.
 - Renamed SortEnum to SortDirection, QOperatorEnum to QueryOperator, and Path to NestPath. Path clashed with System.IO.Path in every project that uses implicit usings.
 - DocResponse.NumFound is a long.
+- Queries without Rows return 10 results, Solr's own default, instead of 100,000. If you relied on getting everything, set DefaultRows on the server or the repository, or add Rows to the query.
+- Rows needs a number. new Rows() used to mean 100,000.
+- A null value in ByField throws an ArgumentNullException. It used to send a query Solr couldn't read.
+- IQuote has a new RenderQuoted method. This only matters if you wrote your own IQuote.
 
 Added:
 
@@ -44,6 +48,8 @@ Added:
 - Added request logging at the Debug level through ILogger.
 - Added a CancellationToken to every repository method.
 - ByRange accepts numbers and dates, and a null or "*" bound is open.
+- Added DefaultRows to the server and repository options, so you can change how many results a query returns without adding Rows to every query.
+- Added NextCursorMark to SolrResponse.
 
 Changed:
 
@@ -65,6 +71,9 @@ Fixed:
 - Fixed overwrite protection failing on batches over 1,024 documents.
 - Fixed new Set(null) wiping the whole document instead of clearing one field.
 - Fixed an Or or And query losing its parentheses after being rendered once, which changed what it matched if you used it again.
+- Fixed SameOperatorQuery permanently switching its ByField queries to quoted.
+- Fixed an empty string in ByField sending a query Solr couldn't read.
+- Fixed soft deletes by query and DeleteAll stopping at 100,000 documents. They now page through every match.
 
 v8.0.0 -
 
