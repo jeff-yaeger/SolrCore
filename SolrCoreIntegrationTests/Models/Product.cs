@@ -30,6 +30,9 @@ namespace SolrCoreIntegrationTests.Models
         [SolrFieldName("active_b")]
         public bool Active { get; set; }
 
+        [SolrFieldName("tags_ss")]
+        public List<string>? Tags { get; set; }
+
         [SolrFieldName("parts")]
         public List<Part>? Parts { get; set; }
     }

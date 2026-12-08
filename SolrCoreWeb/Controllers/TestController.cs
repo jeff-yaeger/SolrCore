@@ -3,6 +3,7 @@ namespace SolrCoreWeb.Controllers
     using Microsoft.AspNetCore.Mvc;
     using Models;
     using SolrCore;
+    using SolrCore.Linq;
     using SolrCore.Models;
     using SolrCore.Query;
     using SolrCore.QueryBuilder;
@@ -42,6 +43,20 @@ namespace SolrCoreWeb.Controllers
 
             var response = await _solrRepository.GetAsync(query);
             return Ok(response);
+        }
+
+        [HttpGet("Search")]
+        public async Task<IActionResult> Search(string? name, double? maxPrice)
+        {
+            var items = await _solrRepository
+                .Where(item => name == null || item.Name == name)
+                .Where(item => maxPrice == null || item.Price <= maxPrice)
+                .OrderBy(item => item.Price)
+                .ThenByDescending(item => item.CreatedDate)
+                .Take(10)
+                .ToListAsync();
+
+            return Ok(items);
         }
 
         [HttpGet("GetParents")]

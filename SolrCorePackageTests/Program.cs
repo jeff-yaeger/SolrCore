@@ -4,6 +4,7 @@ namespace SolrCorePackageTests
     using Microsoft.Extensions.DependencyInjection;
     using SolrCore;
     using SolrCore.EntityDefaults;
+    using SolrCore.Linq;
     using SolrCore.Models;
     using SolrCore.Query;
     using SolrCore.QueryBuilder;
@@ -50,6 +51,9 @@ namespace SolrCorePackageTests
             Expect(added.Count == 1, "the added item to be found");
             Expect(added[0].CreatedBy == PackageEntitySetter.UserId, "the add-on to set CreatedBy");
             Expect(added[0].Price == 12.5, "the price to round-trip");
+
+            var foundWithLinq = await items.Where(item => item.Name == name && item.Price > 12).CountAsync();
+            Expect(foundWithLinq == 1, "a LINQ query to find the added item");
 
             await items.UpdateAsync(new PackageItemPriceUpdate { Id = added[0].Id, Price = new Set(99.0) });
             var updated = await FindByNameAsync(items, name);

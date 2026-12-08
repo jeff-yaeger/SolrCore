@@ -52,6 +52,7 @@ Then inject ISolrRepository<string, Item> and use it. These are the usings the e
 
 ```csharp
 using SolrCore;
+using SolrCore.Linq;
 using SolrCore.Models;
 using SolrCore.Query;
 using SolrCore.QueryBuilder;
@@ -61,19 +62,70 @@ using SolrCore.Repository;
 ```csharp
 await _items.AddAsync(new Item { Name = "Bike", Price = 120 });
 
-var query = new QueryBuilder(
-    new Q(new ByField(nameof(Item.Name), "Bike")),
-    new Rows(10));
-
-var response = await _items.GetAsync(query);
-var bikes = response.Response.Docs;
+var bikes = await _items
+    .Where(item => item.Name == "Bike")
+    .ToListAsync();
 ```
 
 New documents show up in searches within about a second. See "Commits" if you need them sooner.
 
 ## Querying
 
-Use your property names in queries and SolrCore turns them into Solr field names. Values are escaped, so user input can't change the query.
+There are two ways to write a query, and you can mix them:
+
+- **LINQ** reads like Entity Framework and covers most everyday queries.
+- **QueryBuilder** covers the rest of Solr: boosts, raw Solr syntax and nested documents.
+
+Both escape values, so user input can't change the query.
+
+### LINQ
+
+```csharp
+var bikes = await _items
+    .Where(item => item.Price >= 50 && item.Price <= 500)
+    .Where(item => item.Name == "Bike" || item.Name == "Scooter")
+    .OrderByDescending(item => item.Price)
+    .Skip(20)
+    .Take(20)
+    .ToListAsync();
+```
+
+What you can write in a lambda:
+
+- Comparisons: `==`, `!=`, `<`, `<=`, `>` and `>=`, with the value on either side.
+- Combinations: `&&`, `||` and `!`.
+- Missing values: `item.Name == null`, `item.Name != null` and `item.Quantity.HasValue`.
+- A bool property on its own, like `item => item.Active`.
+- One of several values: `names.Contains(item.Name)`, where names is a list or array in your code.
+- A field with more than one value: `item.Tags.Contains("red")`.
+- A prefix: `item.Name.StartsWith("Bi")`.
+- Variables, properties and method calls from your own code. SolrCore works out their values before sending the query.
+
+Anything else, like `item.Name.Contains("ik")` or `item.Name.Length`, throws a NotSupportedException when you build the query, not when it runs. Write that part with QueryBuilder instead.
+
+Filtering or searching:
+
+- **Where** filters. Solr caches filters, and they don't change the relevance score. Each Where is sent as its own filter (fq).
+- **Search** is the main query (q), and it decides the score. Use it when the order of results should depend on how well they match.
+
+Running the query:
+
+- **ToListAsync** returns the documents.
+- **ToResponseAsync** returns the whole SolrResponse, including NumFound.
+- **FirstOrDefaultAsync** asks Solr for one row.
+- **CountAsync** and **AnyAsync** ask for no rows and read NumFound.
+
+Other things to know:
+
+- `==` on a text field matches words, not the exact value. Solr splits text fields like `_t` and `_txt` into words, so `item.Name == "Red Bike"` finds documents containing both words. On string fields like `_s`, `==` is an exact match.
+- Enums are compared as numbers, the way SolrCore saves them.
+- A query object can be reused. Where, OrderBy and the rest return a new query and leave the original alone.
+- To include soft-deleted documents, add `.IgnoreDefaultQueries()`.
+- Contains handles long lists. In testing against Solr 9, 100,000 values worked on both standalone Solr and SolrCloud.
+
+### QueryBuilder
+
+Use your property names in queries and SolrCore turns them into Solr field names.
 
 ```csharp
 var query = new QueryBuilder(
@@ -93,6 +145,20 @@ var query = new QueryBuilder(
 ```csharp
 var startsWithBik = new Raw("name_s:Bik*");
 ```
+
+### Mixing LINQ and QueryBuilder
+
+Where and Search also take any QueryBuilder query, so one advanced part doesn't push the whole query back to QueryBuilder:
+
+```csharp
+var bikes = await _items
+    .Where(item => item.Price >= 10)
+    .Search(new Raw("name_s:Bike^2 OR name_s:Bicycle"))
+    .Take(20)
+    .ToListAsync();
+```
+
+Going the other way, ToQueryBuilder turns a LINQ query into a QueryBuilder you can pass to GetAsync.
 
 ### How many results come back
 
@@ -117,7 +183,7 @@ A query without Rows returns 10 results, the same as Solr's own default. NumFoun
   })
   ```
 
-- **For one query:** add `new Rows(...)`. It always wins.
+- **For one query:** add `.Take(...)` in LINQ or `new Rows(...)` in QueryBuilder. It always wins.
 
 Deletes don't depend on this setting. When SolrCore looks up which documents to soft delete, it pages through every match.
 
@@ -200,7 +266,7 @@ public class Product : SolrEntity<Product>, ISolrDocument<string>, ISolrSoftDele
 
 - Adding a product sets Active to true.
 - Deleting a product only sets Active to false. The rest of the document is kept.
-- To search everything, including deleted products, pass ignoreDefaultQueries: true to GetAsync.
+- To search everything, including deleted products, add `.IgnoreDefaultQueries()` in LINQ, or pass ignoreDefaultQueries: true to GetAsync.
 - The active check is sent to Solr as a filter, separate from your query, so it works with any query you write, including nested ones.
 
 If deleting needs to change more than Active, like who deleted it and when, make an update class that implements ISolrDeleteAsUpdate and fill it in with a write interceptor. The EntityDefaults add-on does this for you.

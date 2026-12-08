@@ -15,6 +15,12 @@ Tested against Solr 9.11 and 10.1, standalone and SolrCloud.
 
 Changes:
 
+v11.1.0 -
+
+- Added LINQ queries: `_items.Where(item => item.Price > 10).OrderBy(item => item.Price).Take(20).ToListAsync()`. Add `using SolrCore.Linq;`.
+- Where and Search take lambdas or any SolrCore query, so the two styles mix. ToQueryBuilder turns a LINQ query into a QueryBuilder.
+- Nothing changed for existing queries. QueryBuilder works the same as before.
+
 v11.0.2 -
 
 - Fixed the first search after an app starts returning soft-deleted documents. The soft delete check is set up in the entity's static constructor, and .NET hadn't run it yet. Each repository now runs it when it's created.

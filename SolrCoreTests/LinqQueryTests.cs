@@ -1,0 +1,299 @@
+namespace SolrCoreTests
+{
+    using Fakes;
+    using Microsoft.Extensions.DependencyInjection;
+    using Models;
+    using SolrCore;
+    using SolrCore.Linq;
+    using SolrCore.Query;
+    using SolrCore.QueryBuilder;
+    using SolrCore.Repository;
+
+    public class LinqQueryTests
+    {
+        private const string TwoItems = "{\"response\":{\"numFound\":2,\"start\":0,\"docs\":[{\"id\":\"1\",\"name_s\":\"Bike\"},{\"id\":\"2\",\"name_s\":\"Bell\"}]}}";
+
+        private RecordingHttpMessageHandler _handler = null!;
+        private ServiceProvider _provider = null!;
+        private ISolrRepository<string, CatalogItem> _items = null!;
+
+        [SetUp]
+        public void Setup()
+        {
+            _handler = new RecordingHttpMessageHandler { ResponseContent = TwoItems };
+            var services = new ServiceCollection();
+            services.AddSolrCore(options => options.BaseAddress = new Uri("http://solr:8983/"))
+                .AddSolrRepository<string, CatalogItem>("items")
+                .AddSolrRepository<string, StandardSoftDeleteItem>("soft_items")
+                .HttpClient.ConfigurePrimaryHttpMessageHandler(() => _handler);
+            _provider = services.BuildServiceProvider();
+            _items = _provider.GetRequiredService<ISolrRepository<string, CatalogItem>>();
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            _provider.Dispose();
+            _handler.Dispose();
+        }
+
+        [TestCaseSource(nameof(Predicates))]
+        public void Where_WithAPredicate_SendsItAsAFilter(System.Linq.Expressions.Expression<Func<CatalogItem, bool>> predicate, string expectedFilter)
+        {
+            Assert.That(Render(_items.Where(predicate)), Is.EqualTo($"?fq={expectedFilter}&q=*:*&indent=false"));
+        }
+
+        private static IEnumerable<TestCaseData> Predicates()
+        {
+            yield return Case(item => item.Name == "Bike", "name_s:Bike", "equals");
+            yield return Case(item => item.Name != "Bike", "(*:* -(name_s:Bike))", "not equals");
+            yield return Case(item => item.Price > 10.5, "price_d:{\"10.5\" TO *]", "greater than");
+            yield return Case(item => item.Price >= 10.5, "price_d:[\"10.5\" TO *]", "at least");
+            yield return Case(item => item.Price < 10.5, "price_d:[* TO \"10.5\"}", "less than");
+            yield return Case(item => item.Price <= 10.5, "price_d:[* TO \"10.5\"]", "at most");
+            yield return Case(item => 10.5 < item.Price, "price_d:{\"10.5\" TO *]", "value on the left");
+            yield return Case(item => item.Name == "Bike" && (item.Price > 5 || item.Active), "(name_s:Bike AND (price_d:{\"5\" TO *] OR active_b:true))", "and with or");
+            yield return Case(item => !(item.Name == "Bike" || item.Name == "Bell"), "(*:* -((name_s:Bike OR name_s:Bell)))", "not");
+            yield return Case(item => item.Name == null, "(*:* -(name_s:*))", "equals null");
+            yield return Case(item => item.Name != null, "name_s:*", "not null");
+            yield return Case(item => item.Active, "active_b:true", "boolean property");
+            yield return Case(item => !item.Active, "(*:* -(active_b:true))", "negated boolean property");
+            yield return Case(item => item.Active == false, "active_b:false", "boolean compared with false");
+            yield return Case(item => item.Quantity.HasValue, "quantity_i:*", "HasValue");
+            yield return Case(item => item.Quantity!.Value > 2, "quantity_i:{\"2\" TO *]", "nullable Value");
+            yield return Case(item => item.Quantity > 2, "quantity_i:{\"2\" TO *]", "nullable compared directly");
+            yield return Case(item => item.Status == CatalogStatus.Sold, "status_i:2", "enum as its number");
+            yield return Case(item => item.Created >= new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc), "created_dt:[\"2026-01-02T03:04:05Z\" TO *]", "date");
+            yield return Case(item => item.Name!.StartsWith("Red B"), "name_s:Red\\ B*", "StartsWith");
+            yield return Case(item => item.Tags!.Contains("red"), "tags_ss:red", "field with more than one value");
+            yield return Case(item => item.Description == "Shiny", "Description:Shiny", "property without SolrFieldName");
+            yield return Case(item => item.Name == "a:b (c)", "name_s:a\\:b\\ \\(c\\)", "special characters");
+        }
+
+        [Test]
+        public void Where_WithCapturedVariablesAndMethodCalls_SendsTheirValues()
+        {
+            var name = "Bike";
+            var limits = new { Price = 20.0 };
+
+            var query = _items.Where(item => item.Name == name && item.Price < limits.Price && item.Quantity == GetQuantity());
+
+            Assert.That(Render(query), Is.EqualTo("?fq=((name_s:Bike AND price_d:[* TO \"20\"}) AND quantity_i:3)&q=*:*&indent=false"));
+        }
+
+        [TestCase(null, "?q=*:*&indent=false")]
+        [TestCase(" Bike ", "?fq=name_s:Bike&q=*:*&indent=false")]
+        public void Where_WithAnOptionalFilter_OnlySendsItWhenTheValueIsSet(string? name, string expected)
+        {
+            var query = _items.Where(item => name == null || item.Name == name.Trim());
+
+            Assert.That(Render(query), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void Where_WithAndWhereOneSideIsFalse_MatchesNothingWithoutReadingTheOtherSide()
+        {
+            string? name = null;
+
+            Assert.That(Render(_items.Where(item => name != null && item.Name == name.Trim())), Is.EqualTo("?fq=(*:* -(*:*))&q=*:*&indent=false"));
+        }
+
+        [Test]
+        public void Where_WithContainsOnAList_MatchesAnyOfTheValues()
+        {
+            var ids = new List<string> { "1", "2", "2" };
+
+            Assert.That(Render(_items.Where(item => ids.Contains(item.Id))), Is.EqualTo("?fq=(id:1 OR id:2)&q=*:*&indent=false"));
+        }
+
+        [Test]
+        public void Where_WithContainsOnAnArray_MatchesAnyOfTheValues()
+        {
+            var statuses = new[] { CatalogStatus.Draft, CatalogStatus.Sold };
+
+            Assert.That(Render(_items.Where(item => statuses.Contains(item.Status))), Is.EqualTo("?fq=(status_i:1 OR status_i:2)&q=*:*&indent=false"));
+        }
+
+        [Test]
+        public void Where_WithContainsOnAListWithNull_AlsoMatchesMissingValues()
+        {
+            var names = new[] { "Bike", null };
+
+            Assert.That(Render(_items.Where(item => names.Contains(item.Name))), Is.EqualTo("?fq=(name_s:Bike OR (*:* -(name_s:*)))&q=*:*&indent=false"));
+        }
+
+        [Test]
+        public void Where_WithContainsOnAnEmptyList_MatchesNothing()
+        {
+            var ids = new List<string>();
+
+            Assert.That(Render(_items.Where(item => ids.Contains(item.Id))), Is.EqualTo("?fq=(*:* -(*:*))&q=*:*&indent=false"));
+        }
+
+        [Test]
+        public void Where_WithSomethingSolrCantDo_ThrowsNotSupportedExceptionThatSuggestsRaw()
+        {
+            Assert.Multiple(() =>
+            {
+                var contains = Assert.Throws<NotSupportedException>(() => _items.Where(item => item.Name!.Contains("ik")));
+                var length = Assert.Throws<NotSupportedException>(() => _items.Where(item => item.Name!.Length > 3));
+                Assert.That(contains?.Message, Does.Contain("Contains").And.Contain("Raw"));
+                Assert.That(length?.Message, Does.Contain("Length").And.Contain("Raw"));
+            });
+        }
+
+        [Test]
+        public void Where_WhenCalledTwiceAndWithASolrCoreQuery_SendsEachAsItsOwnFilter()
+        {
+            var query = _items
+                .Where(item => item.Price > 5)
+                .Where(new Raw("name_s:Bike^2"));
+
+            Assert.That(Render(query), Is.EqualTo("?fq=price_d:{\"5\" TO *]&fq=name_s:Bike^2&q=*:*&indent=false"));
+        }
+
+        [Test]
+        public void Search_WhenCalledTwice_SendsBothAsTheMainQuery()
+        {
+            var query = _items
+                .Search(item => item.Name == "Bike")
+                .Search(new ByField(nameof(CatalogItem.Description), "red"));
+
+            Assert.That(Render(query), Is.EqualTo("?q=(name_s:Bike AND Description:red)&indent=false"));
+        }
+
+        [Test]
+        public void OrderBy_WithThenByDescending_SortsByBothFields()
+        {
+            var query = _items
+                .OrderBy(item => item.Price)
+                .ThenByDescending(item => item.Name);
+
+            Assert.That(Render(query), Is.EqualTo("?q=*:*&indent=false&sort=price_d asc,name_s desc"));
+        }
+
+        [Test]
+        public void OrderBy_WhenCalledAgain_ReplacesTheSort()
+        {
+            var query = _items
+                .OrderBy(item => item.Price)
+                .OrderByDescending(item => item.Created);
+
+            Assert.That(Render(query), Is.EqualTo("?q=*:*&indent=false&sort=created_dt desc"));
+        }
+
+        [Test]
+        public void OrderBy_WithSomethingOtherThanAProperty_ThrowsArgumentException()
+        {
+            Assert.Throws<ArgumentException>(() => _items.OrderBy(item => item.Name!.Length));
+        }
+
+        [Test]
+        public void SkipAndTake_WhenCalled_SendStartAndRows()
+        {
+            var query = _items.Query().Skip(40).Take(20);
+
+            Assert.That(Render(query), Is.EqualTo("?q=*:*&rows=20&start=40&indent=false"));
+        }
+
+        [Test]
+        public void Where_WhenAQueryIsReused_LeavesTheOriginalAlone()
+        {
+            var bikes = _items.Where(item => item.Name == "Bike");
+
+            var cheapBikes = bikes.Where(item => item.Price < 5).OrderBy(item => item.Price).Take(5);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(Render(bikes), Is.EqualTo("?fq=name_s:Bike&q=*:*&indent=false"));
+                Assert.That(Render(cheapBikes), Is.EqualTo("?fq=name_s:Bike&fq=price_d:[* TO \"5\"}&q=*:*&rows=5&indent=false&sort=price_d asc"));
+            });
+        }
+
+        [Test]
+        public async Task ToListAsync_WhenCalled_ReturnsTheDocuments()
+        {
+            var items = await _items.Where(item => item.Name!.StartsWith("B")).ToListAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(items.Select(item => item.Name), Is.EqualTo(new[] { "Bike", "Bell" }));
+                Assert.That(_handler.Requests.Single().Uri, Is.EqualTo(new Uri("http://solr:8983/solr/items/select")));
+                Assert.That(_handler.Requests.Single().Content, Does.Contain("fq=name_s%3AB%2A&"));
+            });
+        }
+
+        [Test]
+        public async Task CountAsync_WhenCalled_AsksForNoRowsAndReturnsNumFound()
+        {
+            var count = await _items.Where(item => item.Active).CountAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(count, Is.EqualTo(2));
+                Assert.That(_handler.Requests.Single().Content, Does.Contain("rows=0&"));
+            });
+        }
+
+        [Test]
+        public async Task FirstOrDefaultAsync_WhenCalled_AsksForOneRow()
+        {
+            var first = await _items.OrderBy(item => item.Name).FirstOrDefaultAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(first?.Id, Is.EqualTo("1"));
+                Assert.That(_handler.Requests.Single().Content, Does.Contain("rows=1&"));
+            });
+        }
+
+        [Test]
+        public async Task AnyAsync_WhenNothingMatches_ReturnsFalse()
+        {
+            _handler.ResponseContent = "{\"response\":{\"numFound\":0,\"start\":0,\"docs\":[]}}";
+
+            Assert.That(await _items.Where(item => item.Name == "Unicycle").AnyAsync(), Is.False);
+        }
+
+        [Test]
+        public async Task ToListAsync_WhenTheTypeHasADefaultQuery_AppliesItUnlessIgnored()
+        {
+            var softItems = _provider.GetRequiredService<ISolrRepository<string, StandardSoftDeleteItem>>();
+
+            await softItems.Where(item => item.Name == "Bike").ToListAsync();
+            await softItems.Where(item => item.Name == "Bike").IgnoreDefaultQueries().ToListAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(_handler.Requests[0].Content, Does.Contain("fq=active_b%3Atrue"));
+                Assert.That(_handler.Requests[1].Content, Does.Not.Contain("active_b"));
+            });
+        }
+
+        [Test]
+        public async Task ToQueryBuilder_WhenPassedToGetAsync_SendsTheSameQuery()
+        {
+            var query = _items.Where(item => item.Name == "Bike").Take(5);
+
+            await _items.GetAsync(query.ToQueryBuilder());
+            await query.ToListAsync();
+
+            Assert.That(_handler.Requests[0].Content, Is.EqualTo(_handler.Requests[1].Content));
+        }
+
+        private static TestCaseData Case(System.Linq.Expressions.Expression<Func<CatalogItem, bool>> predicate, string expectedFilter, string name)
+        {
+            return new TestCaseData(predicate, expectedFilter).SetArgDisplayNames(name);
+        }
+
+        private static int GetQuantity()
+        {
+            return 3;
+        }
+
+        private static string Render(SolrQuery<string, CatalogItem> query)
+        {
+            return query.ToQueryBuilder().Render(new Builder());
+        }
+    }
+}
