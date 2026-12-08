@@ -31,6 +31,9 @@ namespace SolrCoreTests
         private const string HighlightResponse =
             "{\"response\":{\"numFound\":1,\"start\":0,\"docs\":[{\"id\":\"1\",\"name_s\":\"Red Bike\"}]},\"highlighting\":{\"1\":{\"name_s\":[\"<em>Red</em> Bike\"],\"Description\":[]}}}";
 
+        private const string GroupResponse =
+            "{\"grouped\":{\"name_s\":{\"matches\":4,\"ngroups\":3,\"groups\":[{\"groupValue\":\"Bike\",\"doclist\":{\"numFound\":2,\"start\":0,\"docs\":[{\"id\":\"1\"}]}},{\"groupValue\":5.0,\"doclist\":{\"numFound\":1,\"start\":0,\"docs\":[{\"id\":\"2\"}]}},{\"groupValue\":null,\"doclist\":{\"numFound\":1,\"start\":0,\"docs\":[{\"id\":\"3\"}]}}]}}}";
+
         private const string TwoItems = "{\"response\":{\"numFound\":2,\"start\":0,\"docs\":[{\"id\":\"1\",\"name_s\":\"Bike\"},{\"id\":\"2\",\"name_s\":\"Bell\"}]}}";
 
         private RecordingHttpMessageHandler _handler = null!;
@@ -494,6 +497,73 @@ namespace SolrCoreTests
         public void HL_WithNoFields_ThrowsArgumentException()
         {
             Assert.Throws<ArgumentException>(() => new HL(Array.Empty<HighlightField>()));
+        }
+
+        [Test]
+        public void GroupBy_WhenCalled_SendsTheGroupingParameters()
+        {
+            var query = _items.OrderBy(item => item.Price).GroupBy(item => item.Name, perGroup: 3).Take(5);
+
+            Assert.That(query.ToQueryBuilder().Render(new Builder()), Is.EqualTo("?q=*:*&rows=5&indent=false&sort=price_d asc&group=true&group.field=name_s&group.limit=3&group.ngroups=true"));
+        }
+
+        [Test]
+        public async Task GroupBy_ToListAsync_ReadsTextNumbersAndMissingValues()
+        {
+            _handler.ResponseContent = GroupResponse;
+
+            var groups = await _items.Query().GroupBy(item => item.Name).ToListAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(groups.Select(group => group.Value), Is.EqualTo(new[] { "Bike", "5.0", null }));
+                Assert.That(groups.Select(group => group.DocList.NumFound), Is.EqualTo(new[] { 2, 1, 1 }));
+                Assert.That(groups[0].DocList.Docs.Single().Id, Is.EqualTo("1"));
+            });
+        }
+
+        [Test]
+        public async Task GroupBy_CountAsync_AsksForNoGroupsAndReturnsTheGroupCount()
+        {
+            _handler.ResponseContent = GroupResponse;
+
+            var count = await _items.Query().GroupBy(item => item.Name).CountAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(count, Is.EqualTo(3));
+                Assert.That(ReadParameters(_handler.Requests.Single()), Does.Contain("&rows=0&"));
+            });
+        }
+
+        [Test]
+        public async Task GetGroups_WithThePropertyName_FindsTheSolrField()
+        {
+            _handler.ResponseContent = GroupResponse;
+
+            var response = await _items.GetAsync(new QueryBuilder(new Group(nameof(CatalogItem.Name))));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(response.GetGroups(nameof(CatalogItem.Name)).Matches, Is.EqualTo(4));
+                Assert.That(response.GetGroups(nameof(CatalogItem.Price)).Groups, Is.Empty);
+            });
+        }
+
+        [Test]
+        public void SearchNearest_WhenCalled_SendsAKnnQueryWithTheVectorInV()
+        {
+            var query = _items.Where(item => item.Active).SearchNearest(item => item.Tags, new[] { 1f, 0.5f, -0.25f }, topK: 3);
+
+            Assert.That(Render(query), Is.EqualTo("?fq=active_b:true&q={!knn f=tags_ss topK=3 v='[1,0.5,-0.25]'}&indent=false"));
+        }
+
+        [TestCase(new float[0])]
+        [TestCase(new[] { 1f, float.NaN })]
+        [TestCase(new[] { float.PositiveInfinity })]
+        public void Knn_WithAnEmptyOrNonFiniteVector_ThrowsArgumentException(float[] vector)
+        {
+            Assert.Throws<ArgumentException>(() => new Knn("embedding_v3", vector));
         }
 
         private static string Page(string nextCursorMark, params string[] ids)

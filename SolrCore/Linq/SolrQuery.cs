@@ -76,6 +76,12 @@ namespace SolrCore.Linq
             return Copy(searches: [.. _searches, query]);
         }
 
+        public SolrQuery<TKey, TEntity> SearchNearest<TValue>(Expression<Func<TEntity, TValue>> field, IReadOnlyList<float> vector, int topK = 10)
+        {
+            ArgumentNullException.ThrowIfNull(field);
+            return Search(new Knn(FieldPath.GetFieldName(field), vector, topK));
+        }
+
         public SolrQuery<TKey, TEntity> OrderBy<TValue>(Expression<Func<TEntity, TValue>> field)
         {
             ArgumentNullException.ThrowIfNull(field);
@@ -162,7 +168,18 @@ namespace SolrCore.Linq
             return Copy(highlights: [.. _highlights.Where(existing => existing.FieldName != highlight.FieldName), highlight]);
         }
 
+        public SolrGroupQuery<TKey, TEntity> GroupBy<TValue>(Expression<Func<TEntity, TValue>> field, int perGroup = 1)
+        {
+            ArgumentNullException.ThrowIfNull(field);
+            return new SolrGroupQuery<TKey, TEntity>(this, FieldPath.GetFieldName(field), perGroup);
+        }
+
         public QueryBuilder ToQueryBuilder()
+        {
+            return ToQueryBuilder(Array.Empty<IQuery>());
+        }
+
+        internal QueryBuilder ToQueryBuilder(params IQuery[] extraParameters)
         {
             var parameters = GetSearchAndFilters();
             if (_sortFields.Length > 0)
@@ -190,12 +207,13 @@ namespace SolrCore.Linq
                 parameters.Add(new HL(_highlights));
             }
 
+            parameters.AddRange(extraParameters);
             return new QueryBuilder(parameters.ToArray());
         }
 
         public async Task<SolrResponse<TEntity>> ToResponseAsync(CancellationToken cancellationToken = default)
         {
-            return await _repository.GetAsync(ToQueryBuilder(), _ignoreDefaultQueries, cancellationToken).ConfigureAwait(false);
+            return await GetAsync(ToQueryBuilder(), cancellationToken).ConfigureAwait(false);
         }
 
         public async Task<List<TEntity>> ToListAsync(CancellationToken cancellationToken = default)
@@ -231,6 +249,11 @@ namespace SolrCore.Linq
             }
 
             return ReadAllPagesAsync(pageSize, cancellationToken);
+        }
+
+        internal async Task<SolrResponse<TEntity>> GetAsync(QueryBuilder query, CancellationToken cancellationToken)
+        {
+            return await _repository.GetAsync(query, _ignoreDefaultQueries, cancellationToken).ConfigureAwait(false);
         }
 
         private async IAsyncEnumerable<TEntity> ReadAllPagesAsync(int pageSize, [EnumeratorCancellation] CancellationToken cancellationToken)

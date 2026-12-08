@@ -388,6 +388,49 @@ namespace SolrCoreIntegrationTests
             });
         }
 
+        [Test]
+        public async Task GroupBy_WhenCalled_ReturnsTheSameGroupsAsCSharpInSortOrder()
+        {
+            var expected = _catalog
+                .GroupBy(product => product.Price)
+                .OrderBy(group => group.Key.HasValue)
+                .ThenBy(group => group.Key)
+                .Select(group => new { Value = group.Key?.ToString("0.0###", CultureInfo.InvariantCulture), Count = group.Count() })
+                .ToList();
+
+            var groups = await Catalog().OrderBy(product => product.Price).GroupBy(product => product.Price, perGroup: 1).Take(100).ToListAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(groups.Select(group => group.Value), Is.EqualTo(expected.Select(group => group.Value)));
+                Assert.That(groups.Select(group => group.DocList.NumFound), Is.EqualTo(expected.Select(group => (long)group.Count)));
+                Assert.That(groups.Select(group => group.DocList.Docs.Count), Is.All.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task GroupBy_WithPerGroupAndTake_LimitsDocumentsAndGroups()
+        {
+            var groups = await Catalog().Where(product => product.Price != null).OrderBy(product => product.Name).GroupBy(product => product.Price, perGroup: 2).Take(2).ToListAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(groups, Has.Count.EqualTo(2));
+                Assert.That(groups.SelectMany(group => group.DocList.Docs).Select(product => product.Id), Is.Unique);
+                Assert.That(groups.Single(group => group.Value == "20.0").DocList.Docs.Select(product => product.Name), Is.EqualTo(new[] { "Basket", "Chain" }));
+            });
+        }
+
+        [Test]
+        public async Task GroupBy_CountAsync_CountsTheGroups()
+        {
+            var expected = _catalog.Select(product => product.Price).Distinct().Count();
+
+            var count = await Catalog().GroupBy(product => product.Price).CountAsync();
+
+            Assert.That(count, SolrServer.IsSolrCloud ? Is.InRange(expected, _catalog.Count) : Is.EqualTo(expected));
+        }
+
         private SolrQuery<string, Product> Catalog()
         {
             return SolrServer.Products.Where(product => product.Tag == _catalogTag);

@@ -4,6 +4,7 @@ namespace SolrCore.Models
     using System.Collections.Generic;
     using System.Reflection;
     using Facets;
+    using Grouping;
 
     public class SolrResponse<T>
     {
@@ -21,6 +22,20 @@ namespace SolrCore.Models
 
         [SolrFieldName("highlighting")]
         public Dictionary<string, Dictionary<string, List<string>>> Highlighting { get; set; } = new Dictionary<string, Dictionary<string, List<string>>>();
+
+        [SolrFieldName("grouped")]
+        public Dictionary<string, GroupedField<T>> Grouped { get; set; } = new Dictionary<string, GroupedField<T>>();
+
+        public GroupedField<T> GetGroups(string fieldName)
+        {
+            ArgumentException.ThrowIfNullOrEmpty(fieldName);
+            if (Grouped.TryGetValue(fieldName, out var groups) || Grouped.TryGetValue(GetSolrFieldName(fieldName), out groups))
+            {
+                return groups;
+            }
+
+            return new GroupedField<T>();
+        }
 
         public IReadOnlyList<string> GetSnippets(string id, string fieldName)
         {

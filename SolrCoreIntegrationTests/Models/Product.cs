@@ -33,6 +33,9 @@ namespace SolrCoreIntegrationTests.Models
         [SolrFieldName("description_t")]
         public string? Description { get; set; }
 
+        [SolrFieldName("embedding_v3")]
+        public float[]? Embedding { get; set; }
+
         [SolrFieldName("tags_ss")]
         public List<string>? Tags { get; set; }
 

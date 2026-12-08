@@ -53,6 +53,7 @@ Then inject ISolrRepository<string, Item> and use it. These are the usings the e
 ```csharp
 using SolrCore;
 using SolrCore.Facets;
+using SolrCore.Grouping;
 using SolrCore.Highlighting;
 using SolrCore.Linq;
 using SolrCore.Models;
@@ -208,6 +209,65 @@ var response = await _items
 - The price ranges don't ignore anything, so they count only the selected brands.
 - Every facet type takes excludeTag. With QueryBuilder, use `new TaggedFQ("brand", query)` for the filter and `new TermsFacet(...) { ExcludeTag = "brand" }` for the facet.
 - Tags can only use letters, numbers, dots, dashes and underscores.
+
+### Grouping
+
+Grouping returns the best few results for each value of a field, like the 3 cheapest bikes from each brand.
+
+```csharp
+var brands = await _items
+    .Where(item => item.Price <= 500)
+    .OrderBy(item => item.Price)
+    .GroupBy(item => item.Brand, perGroup: 3)
+    .Take(10)
+    .ToListAsync();
+
+foreach (var brand in brands)
+{
+    // brand.Value is "Trek", brand.DocList.NumFound is how many Trek items matched, brand.DocList.Docs holds the 3 cheapest.
+}
+```
+
+- perGroup sets how many documents each group returns, and defaults to 1.
+- After GroupBy, Skip and Take count groups, not documents.
+- OrderBy sorts the documents inside each group, and sorts the groups by their first document.
+- Value is text, the way Solr sends it: "Trek" or "20.0". Documents without the field share one group whose Value is null.
+- CountAsync returns the number of groups.
+- Group by a field with one value per document. Grouping by a field like `_ss` throws a SolrException, because Solr can't group by fields with more than one value.
+- **On SolrCloud, the group count can be too high.** Each shard counts its own groups, so a value on two shards is counted twice. In testing, 20 documents with 2 prices on 2 shards reported 4 groups. The groups and each group's NumFound are still right. Solr only counts exactly when every document with the same value is on the same shard.
+- With QueryBuilder, add `new Group(nameof(Item.Brand), limit: 3)` and read `response.GetGroups(nameof(Item.Brand))`.
+
+### Vector search
+
+Vector search finds the documents whose embeddings are closest to yours, for "more like this" or searching by meaning. Your app creates the embeddings, for example with an embedding model, and SolrCore stores and searches them.
+
+Solr's default schema has no vector field, so add one first. The vector size has to match your embedding model:
+
+```json
+{"add-field-type": {"name": "knn_vector_768", "class": "solr.DenseVectorField", "vectorDimension": 768, "similarityFunction": "cosine"}}
+{"add-field": {"name": "embedding_v768", "type": "knn_vector_768", "indexed": true, "stored": true}}
+```
+
+Store the embedding as a float array, then search with SearchNearest:
+
+```csharp
+[SolrFieldName("embedding_v768")]
+public float[]? Embedding { get; set; }
+```
+
+```csharp
+var similar = await _items
+    .Where(item => item.Active)
+    .SearchNearest(item => item.Embedding, queryEmbedding, topK: 10)
+    .Take(10)
+    .ToListAsync();
+```
+
+- Results come back closest first.
+- Where filters are applied before the nearest documents are picked, so you still get up to topK results that pass the filters.
+- A vector with the wrong number of values throws a SolrException with Solr's message about the dimension.
+- **On SolrCloud, each shard returns its own topK**, so you can get up to topK × shards results. In testing, topK 1 on 2 shards returned 2. Add `.Take(topK)` to get exactly topK.
+- With QueryBuilder, use `new Knn(nameof(Item.Embedding), queryEmbedding, topK: 10)` as the main query.
 
 ### Highlighting
 
@@ -502,16 +562,13 @@ Supported now:
 - Soft deletes
 - Facets, including keeping the other choices visible
 - Highlighting
+- Grouping
+- Vector search
 - Going through every result with cursor paging
 - Nested documents and ParentWhich queries
 - Several cores and several Solr servers in one app
 - Solr 9 and Solr 10, standalone or SolrCloud
 - Basic authentication
-
-Not supported yet:
-
-- Grouping
-- Vector search
 
 ## Versions
 

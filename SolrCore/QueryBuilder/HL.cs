@@ -6,7 +6,7 @@ namespace SolrCore.QueryBuilder
     using System.Linq;
     using Highlighting;
 
-    public class HL : Query, IParameterGroup
+    public class HL : MultiParameterQuery
     {
         private readonly HighlightField[] _fields;
 
@@ -21,22 +21,7 @@ namespace SolrCore.QueryBuilder
             _fields = fields;
         }
 
-        public override string Render(Builder dto)
-        {
-            return string.Join("&", GetParameters(dto).Select(parameter => ((Query)parameter).Render(dto)));
-        }
-
-        public override void Build(Builder dto)
-        {
-            dto.Sb.Append(Render(dto));
-        }
-
-        IEnumerable<IBuilder> IParameterGroup.GetParameters(Builder builder)
-        {
-            return GetParameters(builder);
-        }
-
-        private IEnumerable<IBuilder> GetParameters(Builder dto)
+        internal override IEnumerable<Query> GetParameters(Builder dto)
         {
             var fieldNames = _fields.Select(field => GetFieldName(field.FieldName, dto.Translations)).ToArray();
             yield return new Parameter("hl", "true");

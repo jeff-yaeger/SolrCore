@@ -23,7 +23,9 @@ v11.1.0 -
 - Added facets: FacetBy, FacetByRange and FacetByQuery in LINQ, and JsonFacet in QueryBuilder. Read the counts with `response.GetBuckets(item => item.Brand)` or `response.Facets`.
 - Facets can ignore a tagged filter, so other choices keep their counts after the user picks one: `.Where(item => brands.Contains(item.Brand), tag: "brand").FacetBy(item => item.Brand, excludeTag: "brand")`. QueryBuilder has TaggedFQ and ExcludeTag on each facet.
 - Added highlighting: `.Search(...).Highlight(item => item.Description)`, then `response.GetSnippets(item.Id, item => item.Description)`. Snippets are HTML-escaped, with only the `<em>` around matches left as HTML. QueryBuilder has HL.
-- SolrResponse has new Facets and Highlighting properties. If your app sends a SolrResponse out as JSON, that JSON now includes "facets" and "highlighting".
+- Added grouping: `.OrderBy(item => item.Price).GroupBy(item => item.Brand, perGroup: 3).ToListAsync()` returns the best 3 of each brand. QueryBuilder has Group. On SolrCloud the total group count can be too high, as the README explains.
+- Added vector search: `.SearchNearest(item => item.Embedding, queryEmbedding, topK: 10)`. QueryBuilder has Knn. Your schema needs a DenseVectorField.
+- SolrResponse has new Facets, Highlighting and Grouped properties. If your app sends a SolrResponse out as JSON, that JSON now includes "facets", "highlighting" and "grouped".
 - Nothing changed for existing queries. QueryBuilder works the same as before.
 
 v11.0.2 -

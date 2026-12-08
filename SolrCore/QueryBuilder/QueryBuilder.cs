@@ -148,7 +148,7 @@ namespace SolrCore.QueryBuilder
 
             foreach (var query in _queries)
             {
-                if (query is IParameterGroup group)
+                if (query is MultiParameterQuery group)
                 {
                     foreach (var parameter in group.GetParameters(dto))
                     {
