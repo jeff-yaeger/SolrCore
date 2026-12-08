@@ -101,5 +101,21 @@ namespace SolrCoreTests
                 new KeyValuePair<string, string>("indent", "false")
             }));
         }
+
+        [Test]
+        public void Render_WhenValueIsEmpty_SearchesForAnEmptyValue()
+        {
+            var query = new ByField("name_s", string.Empty);
+
+            Assert.That(query.Render(new Builder()), Is.EqualTo("name_s:\"\""));
+        }
+
+        [Test]
+        public void ByField_WhenValueIsNull_ThrowsBeforeAnythingIsSent()
+        {
+            var exception = Assert.Throws<ArgumentNullException>(() => new ByField("name_s", null!));
+
+            Assert.That(exception?.Message, Does.Contain("-field_name:*"));
+        }
     }
 }

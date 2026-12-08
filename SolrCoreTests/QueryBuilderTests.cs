@@ -91,7 +91,7 @@ namespace SolrCoreTests
 
             var result = queryBuilder.Render(_builder);
             const string compare =
-                "?q={!parent which=\"name_s:Popsicles -_nest_path_:\\\\/path\\\\/to\\\\/child\\\\/*\"}(+_nest_path_:\\/different\\/path\\/to\\/child +price_d:99.0)&rows=100000&indent=false";
+                "?q={!parent which=\"name_s:Popsicles -_nest_path_:\\\\/path\\\\/to\\\\/child\\\\/*\"}(+_nest_path_:\\/different\\/path\\/to\\/child +price_d:99.0)&indent=false";
 
             Assert.That(result, Is.EqualTo(compare));
         }
@@ -111,7 +111,7 @@ namespace SolrCoreTests
 
             var result = queryBuilder.Render(_builder);
             const string compare =
-                "?q={!parent which=\"*:* -_nest_path_:*\"}(+_nest_path_:\\/path +price_d:98.0)&rows=100000&indent=false";
+                "?q={!parent which=\"*:* -_nest_path_:*\"}(+_nest_path_:\\/path +price_d:98.0)&indent=false";
 
             Assert.That(result, Is.EqualTo(compare));
         }
@@ -132,7 +132,7 @@ namespace SolrCoreTests
 
             var result = queryBuilder.Render(_builder);
             const string compare =
-                "?q={!child of=\"name_s:Popsicles -_nest_path_:\\\\/path\\\\/to\\\\/child\\\\/*\"}(+_nest_path_:\\/different\\/path\\/to\\/child +price_d:1.01)&rows=100000&indent=false";
+                "?q={!child of=\"name_s:Popsicles -_nest_path_:\\\\/path\\\\/to\\\\/child\\\\/*\"}(+_nest_path_:\\/different\\/path\\/to\\/child +price_d:1.01)&indent=false";
 
             Assert.That(result, Is.EqualTo(compare));
         }
@@ -160,6 +160,17 @@ namespace SolrCoreTests
                 Assert.That(renderedAlone, Is.EqualTo("name_s:a OR name_s:b"));
                 Assert.That(renderedInsideAQuery, Does.Contain("q=((name_s:a OR name_s:b) AND type_i:1)"));
             });
+        }
+
+        [Test]
+        public void Render_WhenAByFieldWasUsedInASameOperatorQuery_LeavesItUnquotedElsewhere()
+        {
+            var nameIsBike = new ByField("Name", "Bike");
+            new QueryBuilder(new Q(new SameOperatorQuery(nameIsBike))).Render(new Builder(_translations));
+
+            var renderedAlone = nameIsBike.Render(new Builder(_translations));
+
+            Assert.That(renderedAlone, Is.EqualTo("name_s:Bike"));
         }
     }
 }

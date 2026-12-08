@@ -2,6 +2,7 @@ namespace SolrCoreTests
 {
     using System.Net;
     using Fakes;
+    using Microsoft.Extensions.Configuration;
     using Microsoft.Extensions.DependencyInjection;
     using Models;
     using SolrCore;
@@ -162,6 +163,87 @@ namespace SolrCoreTests
                 .HttpClient.ConfigurePrimaryHttpMessageHandler(() => _primaryHandler);
 
             return services.BuildServiceProvider().GetRequiredService<ISolrRepository<string, PlainItem>>();
+        }
+
+        [Test]
+        public async Task GetAsync_WhenNeitherTheQueryNorTheSettingsGiveRows_AsksForTen()
+        {
+            using var provider = CreateServicesWithRows(serverRows: null, repositoryRows: null);
+
+            await provider.GetRequiredService<ISolrRepository<string, PlainItem>>().GetAsync(new QueryBuilder());
+
+            Assert.That(_primaryHandler.Requests.Single().Content, Does.Contain("rows=10&"));
+        }
+
+        [Test]
+        public async Task GetAsync_WhenDefaultRowsComeFromAppSettings_UsesThem()
+        {
+            var configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Solr:BaseAddress"] = "http://primary:8983/",
+                    ["Solr:DefaultRows"] = "250"
+                })
+                .Build();
+            var services = new ServiceCollection();
+            services.AddSolrCore(options => configuration.GetSection("Solr").Bind(options))
+                .AddSolrRepository<string, PlainItem>("items")
+                .HttpClient.ConfigurePrimaryHttpMessageHandler(() => _primaryHandler);
+            using var provider = services.BuildServiceProvider();
+
+            await provider.GetRequiredService<ISolrRepository<string, PlainItem>>().GetAsync(new QueryBuilder());
+
+            Assert.That(_primaryHandler.Requests.Single().Content, Does.Contain("rows=250&"));
+        }
+
+        [Test]
+        public async Task GetAsync_WhenTheRepositorySetsDefaultRows_OverridesTheServer()
+        {
+            using var provider = CreateServicesWithRows(serverRows: 250, repositoryRows: 40);
+
+            await provider.GetRequiredService<ISolrRepository<string, PlainItem>>().GetAsync(new QueryBuilder());
+
+            Assert.That(_primaryHandler.Requests.Single().Content, Does.Contain("rows=40&"));
+        }
+
+        [Test]
+        public async Task GetAsync_WhenTheQueryGivesRows_OverridesEverySetting()
+        {
+            using var provider = CreateServicesWithRows(serverRows: 250, repositoryRows: 40);
+
+            await provider.GetRequiredService<ISolrRepository<string, PlainItem>>().GetAsync(new QueryBuilder(new Rows(3)));
+
+            Assert.That(_primaryHandler.Requests.Single().Content, Does.Contain("rows=3&"));
+        }
+
+        [Test]
+        public void AddSolrCore_WhenDefaultRowsIsBelowOne_Throws()
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.Throws<ArgumentException>(() => CreateServicesWithRows(serverRows: 0, repositoryRows: null));
+                Assert.Throws<ArgumentException>(() => CreateServicesWithRows(serverRows: null, repositoryRows: 0));
+            });
+        }
+
+        private ServiceProvider CreateServicesWithRows(int? serverRows, int? repositoryRows)
+        {
+            var services = new ServiceCollection();
+            services.AddSolrCore(options =>
+                {
+                    options.BaseAddress = new Uri("http://primary:8983/");
+                    if (serverRows.HasValue)
+                    {
+                        options.DefaultRows = serverRows.Value;
+                    }
+                })
+                .AddSolrRepository<string, PlainItem>(options =>
+                {
+                    options.CoreName = "items";
+                    options.DefaultRows = repositoryRows;
+                })
+                .HttpClient.ConfigurePrimaryHttpMessageHandler(() => _primaryHandler);
+            return services.BuildServiceProvider();
         }
     }
 }

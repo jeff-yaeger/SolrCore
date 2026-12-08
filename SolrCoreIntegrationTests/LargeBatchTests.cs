@@ -91,9 +91,9 @@ namespace SolrCoreIntegrationTests
         [Test]
         public async Task GetAsync_WhenQueryIsOverFiftyThousandCharacters_ReturnsTheMatches()
         {
-            var products = Enumerable.Range(0, 1_000).Select(number => NewProduct($"A product name long enough to make the query big {number}")).ToArray();
-            await SolrServer.Products.AddRangeAsync(products, SolrCommit.Hard);
-            var byName = products.Select(product => (IQuery)new ByField(nameof(Product.Name), product.Name)).ToArray();
+            var names = Enumerable.Range(0, 1_000).Select(number => $"A product name long enough to make the query big {number}").ToArray();
+            await SolrServer.Products.AddRangeAsync(names.Select(NewProduct), SolrCommit.Hard);
+            var byName = names.Select(name => (IQuery)new ByField(nameof(Product.Name), name)).ToArray();
             var query = TaggedQuery(new Q(new SameOperatorQuery(byName)), new QOperator(QueryOperator.Or), new Rows(0));
 
             var response = await SolrServer.Products.GetAsync(query);
@@ -137,6 +137,36 @@ namespace SolrCoreIntegrationTests
         {
             var response = await SolrServer.Products.GetAsync(TaggedQuery(new Q(new AllQuery()), new Rows(0)), ignoreDefaultQueries);
             return response.Response.NumFound;
+        }
+
+        [Test]
+        public async Task DeleteAllAsync_WhenCoreHasTwentyFiveThousandSoftDeleteDocuments_HidesEveryOne()
+        {
+            await SolrServer.ArchivedProducts.AddRangeAsync(Enumerable.Range(0, 25_000).Select(number => NewProduct($"Product {number}")), SolrCommit.Hard);
+
+            await SolrServer.ArchivedProducts.DeleteAllAsync<Product>(SolrCommit.Hard);
+
+            var visible = await SolrServer.ArchivedProducts.GetAsync(TaggedQuery(new Rows(0)));
+            var everything = await SolrServer.ArchivedProducts.GetAsync(TaggedQuery(new Rows(0)), ignoreDefaultQueries: true);
+            Assert.Multiple(() =>
+            {
+                Assert.That(visible.Response.NumFound, Is.Zero);
+                Assert.That(everything.Response.NumFound, Is.EqualTo(25_000));
+            });
+        }
+
+        [Test]
+        public async Task GetAsync_WhenTheQueryHasNoRows_ReturnsTenOfTheMatches()
+        {
+            await SolrServer.Products.AddRangeAsync(Enumerable.Range(0, 15).Select(number => NewProduct($"Product {number}")), SolrCommit.Hard);
+
+            var response = await SolrServer.Products.GetAsync(TaggedQuery(new Q(new AllQuery())));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(response.Response.NumFound, Is.EqualTo(15));
+                Assert.That(response.Response.Docs, Has.Count.EqualTo(10));
+            });
         }
     }
 }

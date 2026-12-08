@@ -20,17 +20,19 @@ namespace SolrCore.QueryBuilder
         {
             for (var i = 0; i < _queries.Length; i++)
             {
-                if (_queries[i] is IQuote quote)
-                {
-                    quote.AddQuotes();
-                }
-
                 if (i > 0)
                 {
                     dto.Sb.Append(' ');
                 }
 
-                _queries[i].Build(dto);
+                if (_queries[i] is IQuote quote)
+                {
+                    dto.Sb.Append(quote.RenderQuoted(dto));
+                }
+                else
+                {
+                    _queries[i].Build(dto);
+                }
             }
         }
     }

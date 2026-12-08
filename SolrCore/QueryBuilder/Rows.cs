@@ -1,11 +1,14 @@
 namespace SolrCore.QueryBuilder
 {
+    using System;
+
     public class Rows : Query
     {
         private readonly int _rows;
 
-        public Rows(int rows = 100_000)
+        public Rows(int rows)
         {
+            ArgumentOutOfRangeException.ThrowIfNegative(rows);
             _rows = rows;
         }
 

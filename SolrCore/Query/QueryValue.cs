@@ -26,6 +26,11 @@ namespace SolrCore.Query
         public static string Escape(object? value)
         {
             var text = Format(value);
+            if (text.Length == 0)
+            {
+                return "\"\"";
+            }
+
             var escaped = new StringBuilder(text.Length);
             foreach (var character in text)
             {

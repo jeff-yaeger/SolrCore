@@ -7,5 +7,8 @@ namespace SolrCore.Models
 
         [SolrFieldName("response")]
         public DocResponse<T> Response { get; set; } = new DocResponse<T>();
+
+        [SolrFieldName("nextCursorMark")]
+        public string? NextCursorMark { get; set; }
     }
 }

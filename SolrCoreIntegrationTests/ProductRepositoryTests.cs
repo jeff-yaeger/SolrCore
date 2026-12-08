@@ -50,6 +50,16 @@ namespace SolrCoreIntegrationTests
         }
 
         [Test]
+        public async Task GetAsync_WhenValueIsEmpty_SendsAValidQuery()
+        {
+            await SolrServer.Products.AddAsync(NewProduct(string.Empty), SolrCommit.Soft);
+
+            var matches = await CountAsync(new ByField(nameof(Product.Name), string.Empty));
+
+            Assert.That(matches, Is.Zero, "Solr's default schema drops blank values, so an empty string matches nothing.");
+        }
+
+        [Test]
         public async Task GetAsync_WhenValueTriesToAddItsOwnQuery_MatchesNothing()
         {
             await SolrServer.Products.AddAsync(NewProduct("Bike"), SolrCommit.Soft);

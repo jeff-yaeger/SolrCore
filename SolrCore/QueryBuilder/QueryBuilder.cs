@@ -12,7 +12,7 @@ namespace SolrCore.QueryBuilder
         private readonly QOperator? _operator;
         private readonly IList<IQuery> _queries = new List<IQuery>();
         private readonly Q _query;
-        private readonly Rows _rows;
+        private readonly Rows? _rows;
         private readonly Sort? _sort;
         private readonly Start? _start;
 
@@ -53,7 +53,6 @@ namespace SolrCore.QueryBuilder
             }
 
             _indent ??= new Indent();
-            _rows ??= new Rows();
             _query ??= new Q(new AllQuery());
         }
 
@@ -65,7 +64,7 @@ namespace SolrCore.QueryBuilder
         public override void Build(Builder dto)
         {
             dto.Sb.Append('?');
-            var parameters = GetParametersInOrder().ToArray();
+            var parameters = GetParametersInOrder(dto).ToArray();
             for (var i = 0; i < parameters.Length; i++)
             {
                 parameters[i].Build(dto);
@@ -79,7 +78,7 @@ namespace SolrCore.QueryBuilder
         public IReadOnlyList<KeyValuePair<string, string>> BuildParameters(Builder dto)
         {
             var parameters = new List<KeyValuePair<string, string>>();
-            foreach (var parameter in GetParametersInOrder())
+            foreach (var parameter in GetParametersInOrder(dto))
             {
                 var parameterStart = dto.Sb.Length;
                 parameter.Build(dto);
@@ -93,7 +92,7 @@ namespace SolrCore.QueryBuilder
             return parameters;
         }
 
-        private IEnumerable<IBuilder> GetParametersInOrder()
+        private IEnumerable<IBuilder> GetParametersInOrder(Builder dto)
         {
             if (_fields != null)
             {
@@ -111,7 +110,12 @@ namespace SolrCore.QueryBuilder
             }
 
             yield return _query;
-            yield return _rows;
+
+            var rows = _rows ?? (dto.DefaultRows.HasValue ? new Rows(dto.DefaultRows.Value) : null);
+            if (rows != null)
+            {
+                yield return rows;
+            }
 
             if (_sort != null)
             {

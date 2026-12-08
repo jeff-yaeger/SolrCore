@@ -13,11 +13,14 @@ namespace SolrCore
     {
         public const string DefaultServerName = "Default";
 
-        internal SolrCoreBuilder(IServiceCollection services, string serverName, IHttpClientBuilder httpClient)
+        private readonly int _serverDefaultRows;
+
+        internal SolrCoreBuilder(IServiceCollection services, string serverName, IHttpClientBuilder httpClient, int serverDefaultRows)
         {
             Services = services;
             ServerName = serverName;
             HttpClient = httpClient;
+            _serverDefaultRows = serverDefaultRows;
         }
 
         public IServiceCollection Services { get; }
@@ -72,7 +75,7 @@ namespace SolrCore
             return this;
         }
 
-        private static SolrRepositoryOptions CreateRepositoryOptions(Action<SolrRepositoryOptions> configure)
+        private SolrRepositoryOptions CreateRepositoryOptions(Action<SolrRepositoryOptions> configure)
         {
             ArgumentNullException.ThrowIfNull(configure);
             var options = new SolrRepositoryOptions();
@@ -88,6 +91,12 @@ namespace SolrCore
                 throw new ArgumentException("SolrRepositoryOptions.DefaultCommit cannot be null.", nameof(configure));
             }
 
+            if (options.DefaultRows < 1)
+            {
+                throw new ArgumentException("SolrRepositoryOptions.DefaultRows must be at least 1.", nameof(configure));
+            }
+
+            options.DefaultRows ??= _serverDefaultRows;
             return options;
         }
 

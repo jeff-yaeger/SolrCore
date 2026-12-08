@@ -16,6 +16,7 @@ namespace SolrCore.Repository
     {
         private const string IdField = "id";
         private const int IdsPerQuery = 500;
+        private const int IdsPerPage = 10_000;
         private readonly SolrRepositoryOptions _options;
         private readonly ISolrSerializer _serializer;
         private readonly ISolrConnection _solrConnection;
@@ -125,9 +126,10 @@ namespace SolrCore.Repository
             await PostDeleteQueryAsync(new AllQuery().Render(CreateBuilder()), commit, cancellationToken).ConfigureAwait(false);
         }
 
-        private static Builder CreateBuilder(bool ignoreDefaultQueries = false)
+        private Builder CreateBuilder(bool ignoreDefaultQueries = false)
         {
-            return new Builder(SolrEntity<TEntity>.Translations, SolrEntity<TEntity>.DefaultQueries, ignoreDefaultQueries);
+            var defaultRows = _options.DefaultRows ?? SolrServerOptions.SolrDefaultRows;
+            return new Builder(SolrEntity<TEntity>.Translations, SolrEntity<TEntity>.DefaultQueries, ignoreDefaultQueries, defaultRows);
         }
 
         private static void Activate(IEnumerable<TEntity> documents)
@@ -144,6 +146,16 @@ namespace SolrCore.Repository
         }
 
         private async Task DeleteByUpdateAsync<TDelete>(IReadOnlyCollection<TKey> ids, SolrCommit? commit, CancellationToken cancellationToken) where TDelete : class, ISolrDocument<TKey>, new()
+        {
+            var batches = ids.Chunk(IdsPerPage).ToArray();
+            for (var i = 0; i < batches.Length; i++)
+            {
+                var isLastBatch = i == batches.Length - 1;
+                await DeleteBatchByUpdateAsync<TDelete>(batches[i], isLastBatch ? commit : SolrCommit.None, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        private async Task DeleteBatchByUpdateAsync<TDelete>(IReadOnlyCollection<TKey> ids, SolrCommit? commit, CancellationToken cancellationToken) where TDelete : class, ISolrDocument<TKey>, new()
         {
             if (typeof(ISolrDeleteAsUpdate).IsAssignableFrom(typeof(TDelete)))
             {
@@ -200,12 +212,28 @@ namespace SolrCore.Repository
 
         private async Task<IReadOnlyCollection<TKey>> GetIdsAsync(Query query, CancellationToken cancellationToken)
         {
-            var queryBuilder = new QueryBuilder(
-                new Q(query),
-                new FL(new Fields(IdField)));
+            var ids = new List<TKey>();
+            var cursorMark = CursorMark.Start;
+            while (true)
+            {
+                var page = new QueryBuilder(
+                    new Q(query),
+                    new FL(new Fields(IdField)),
+                    new Rows(IdsPerPage),
+                    new Sort(IdField),
+                    new CursorMark(cursorMark));
 
-            var response = await QueryAsync<IdResponse<TKey>>(queryBuilder, CreateBuilder(), cancellationToken).ConfigureAwait(false);
-            return response.Response.Docs.Select(document => document.Id).ToArray();
+                var response = await QueryAsync<IdResponse<TKey>>(page, CreateBuilder(), cancellationToken).ConfigureAwait(false);
+                ids.AddRange(response.Response.Docs.Select(document => document.Id));
+
+                var nextCursorMark = response.NextCursorMark;
+                if (nextCursorMark == null || nextCursorMark == cursorMark)
+                {
+                    return ids;
+                }
+
+                cursorMark = nextCursorMark;
+            }
         }
 
         private async Task ConfirmIdsNotInUseAsync(IReadOnlyCollection<ISolrId<TKey>> documents, CancellationToken cancellationToken)

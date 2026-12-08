@@ -27,6 +27,10 @@ namespace SolrCore
             var options = new SolrServerOptions();
             configure(options);
             var baseAddress = options.BaseAddress ?? throw new ArgumentException("SolrServerOptions.BaseAddress is required.", nameof(configure));
+            if (options.DefaultRows < 1)
+            {
+                throw new ArgumentException("SolrServerOptions.DefaultRows must be at least 1.", nameof(configure));
+            }
 
             var serverAlreadyRegistered = serviceCollection.Any(descriptor => descriptor.IsKeyedService
                 && descriptor.ServiceType == typeof(ISolrConnection)
@@ -50,7 +54,7 @@ namespace SolrCore
             serviceCollection.TryAddSingleton<ISolrSerializer, SolrSerializer>();
             serviceCollection.TryAddSingleton<ISolrWriteInterceptor, DoNothingSolrWriteInterceptor>();
 
-            return new SolrCoreBuilder(serviceCollection, serverName, httpClientBuilder);
+            return new SolrCoreBuilder(serviceCollection, serverName, httpClientBuilder, options.DefaultRows);
         }
 
         public static string ToSolrValue(this bool value)
