@@ -613,6 +613,23 @@ Supported now:
 - Solr 9 and Solr 10, standalone or SolrCloud
 - Basic authentication
 
+## How SolrCore was built
+
+I wrote SolrCore myself from 2023 through the 8.0.0 release in 2024. That code is at [a5b0439](https://github.com/jeff-yaeger/SolrCore/tree/a5b0439). It covers:
+
+- The connection and the generic repository.
+- QueryBuilder and its query parts, including nested document queries like ParentWhich and ChildOf.
+- Atomic updates: Set, Add, AddDistinct, Increment and Remove.
+- Default queries, field name translations with SolrFieldName, and the JSON serializer.
+- The optional check for duplicate ids.
+
+Starting with version 11, I've built SolrCore with Claude Code. I decided what went in, reviewed the changes, asked for the testing I wanted, and ran the releases. Claude wrote most of the code, tests and docs for:
+
+- **11.0:** the move to .NET 8 through 11, the AddSolrCore setup, CI against Solr 9 and 10 and SolrCloud, and the fixes in the changelog.
+- **11.1:** LINQ queries, cursor paging, facets, highlighting, grouping, vector search, and the tests that compare LINQ results with plain C#.
+
+Every commit Claude worked on ends with a `Co-Authored-By: Claude` line, so the history shows which work is which.
+
 ## Versions
 
 The package's major version matches the newest .NET it supports. Version 11 supports .NET 8, 9, 10 and 11. If you're on .NET Framework or .NET Standard, use version 8.0.0.
