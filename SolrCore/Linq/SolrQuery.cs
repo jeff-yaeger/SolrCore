@@ -295,13 +295,13 @@ namespace SolrCore.Linq
             }
         }
 
-        // A cursor resumes after the sort values of the last document, so the sort has to end on the unique id or documents with equal values would be skipped or repeated.
         private static SortField CreateSortField(LambdaExpression field, SortDirection direction)
         {
             var fieldName = FieldPath.GetFieldName(field);
             return new SortField(fieldName, direction, CanBeMissing: fieldName != IdField && FieldPath.CanBeNull(field));
         }
 
+        // A cursor resumes after the sort values of the last document, so the sort has to end on the unique id or documents with equal values would be skipped or repeated.
         private SortField[] GetCursorSortFields()
         {
             if (_sortFields.Any(field => field.FieldName == IdField))
