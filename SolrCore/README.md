@@ -21,7 +21,9 @@ v11.1.0 -
 - Where and Search take lambdas or any SolrCore query, so the two styles mix. ToQueryBuilder turns a LINQ query into a QueryBuilder.
 - Added AsAsyncEnumerable for reading every match with Solr's cursor paging: `await foreach (var item in _items.Where(item => item.Active).AsAsyncEnumerable())`. SolrCore adds the id to the sort, which cursor paging needs.
 - Added facets: FacetBy, FacetByRange and FacetByQuery in LINQ, and JsonFacet in QueryBuilder. Read the counts with `response.GetBuckets(item => item.Brand)` or `response.Facets`.
-- SolrResponse has a new Facets property. If your app sends a SolrResponse out as JSON, that JSON now includes "facets".
+- Facets can ignore a tagged filter, so other choices keep their counts after the user picks one: `.Where(item => brands.Contains(item.Brand), tag: "brand").FacetBy(item => item.Brand, excludeTag: "brand")`. QueryBuilder has TaggedFQ and ExcludeTag on each facet.
+- Added highlighting: `.Search(...).Highlight(item => item.Description)`, then `response.GetSnippets(item.Id, item => item.Description)`. Snippets are HTML-escaped, with only the `<em>` around matches left as HTML. QueryBuilder has HL.
+- SolrResponse has new Facets and Highlighting properties. If your app sends a SolrResponse out as JSON, that JSON now includes "facets" and "highlighting".
 - Nothing changed for existing queries. QueryBuilder works the same as before.
 
 v11.0.2 -

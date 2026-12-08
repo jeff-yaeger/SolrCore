@@ -55,8 +55,8 @@ namespace SolrCorePackageTests
             var foundWithLinq = await items.Where(item => item.Name == name && item.Price > 12).CountAsync();
             Expect(foundWithLinq == 1, "a LINQ query to find the added item");
 
-            var priceFacet = await items.Where(item => item.Name == name).FacetBy(item => item.Price).Take(0).ToResponseAsync();
-            Expect(priceFacet.GetBuckets(item => item.Price).Single().Count == 1, "a facet to count the added item");
+            var priceFacet = await items.Where(item => item.Name == name).Where(item => item.Price > 50, tag: "price").FacetBy(item => item.Price, excludeTag: "price").Take(0).ToResponseAsync();
+            Expect(priceFacet.Response.NumFound == 0 && priceFacet.GetBuckets(item => item.Price).Single().Count == 1, "a facet to count the added item while ignoring the tagged price filter");
 
             var readWithCursor = 0;
             await foreach (var item in items.Where(item => item.Name == name).AsAsyncEnumerable())

@@ -5,6 +5,7 @@ namespace SolrCoreTests
     using Models;
     using SolrCore;
     using SolrCore.Facets;
+    using SolrCore.Highlighting;
     using SolrCore.Linq;
     using SolrCore.Query;
     using SolrCore.QueryBuilder;
@@ -20,6 +21,15 @@ namespace SolrCoreTests
 
         private const string FacetResponse =
             "{\"response\":{\"numFound\":2,\"start\":0,\"docs\":[]},\"facets\":{\"count\":2,\"name_s\":{\"buckets\":[{\"val\":\"Bike\",\"count\":1},{\"val\":\"Bell\",\"count\":1}]},\"price_d\":{\"buckets\":[{\"val\":0.0,\"count\":2}]},\"cheap\":{\"count\":1}}}";
+
+        private const string ExpectedExcludedFacet =
+            "json.facet={\"name_s\":{\"type\":\"terms\",\"field\":\"name_s\",\"limit\":10,\"refine\":true,\"domain\":{\"excludeTags\":\"name\"}}}";
+
+        private const string ExpectedHighlight =
+            "hl=true&hl.method=unified&hl.requireFieldMatch=true&hl.fragsizeIsMinimum=false&hl.encoder=html&hl.fl=Description,name_s&f.Description.hl.snippets=2&f.Description.hl.fragsize=100&f.name_s.hl.snippets=1&f.name_s.hl.fragsize=200";
+
+        private const string HighlightResponse =
+            "{\"response\":{\"numFound\":1,\"start\":0,\"docs\":[{\"id\":\"1\",\"name_s\":\"Red Bike\"}]},\"highlighting\":{\"1\":{\"name_s\":[\"<em>Red</em> Bike\"],\"Description\":[]}}}";
 
         private const string TwoItems = "{\"response\":{\"numFound\":2,\"start\":0,\"docs\":[{\"id\":\"1\",\"name_s\":\"Bike\"},{\"id\":\"2\",\"name_s\":\"Bell\"}]}}";
 
@@ -421,6 +431,69 @@ namespace SolrCoreTests
                 Assert.That(response.Facets.Count, Is.Zero);
                 Assert.That(response.Facets.GetBuckets("name_s"), Is.Empty);
             });
+        }
+
+        [Test]
+        public void Where_WithATag_SendsATaggedFilter()
+        {
+            var query = _items.Where(item => item.Name == "Bike", tag: "name").Where(item => item.Price > 5);
+
+            Assert.That(Render(query), Is.EqualTo("?fq={!tag=name}name_s:Bike&fq=price_d:{\"5\" TO *]&q=*:*&indent=false"));
+        }
+
+        [Test]
+        public void FacetBy_WithExcludeTag_TellsSolrToIgnoreThatFilter()
+        {
+            var query = _items.Query().FacetBy(item => item.Name, excludeTag: "name");
+
+            Assert.That(Render(query), Is.EqualTo($"?q=*:*&indent=false&{ExpectedExcludedFacet}"));
+        }
+
+        [TestCase("a}b")]
+        [TestCase("two words")]
+        [TestCase("")]
+        public void Where_WithATagSolrCouldMisread_ThrowsArgumentException(string tag)
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.Throws<ArgumentException>(() => _items.Where(item => item.Active, tag));
+                Assert.Throws<ArgumentException>(() => _items.Query().FacetBy(item => item.Name, excludeTag: tag));
+            });
+        }
+
+        [Test]
+        public void Highlight_WhenCalled_SendsTheHighlightingParameters()
+        {
+            var query = _items
+                .Search(item => item.Description == "red")
+                .Highlight(item => item.Description, snippets: 2)
+                .Highlight(item => item.Name, fragmentSize: 50)
+                .Highlight(item => item.Name, fragmentSize: 200);
+
+            Assert.That(Render(query), Is.EqualTo($"?q=Description:red&indent=false&{ExpectedHighlight}"));
+        }
+
+        [Test]
+        public async Task ToResponseAsync_WithHighlighting_SendsEachSettingSeparatelyAndReturnsSnippets()
+        {
+            _handler.ResponseContent = HighlightResponse;
+
+            var response = await _items.Search(item => item.Name == "Red").Highlight(item => item.Name).ToResponseAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ReadParameters(_handler.Requests.Single()), Does.Contain("&hl=true&hl.method=unified&hl.requireFieldMatch=true&hl.fragsizeIsMinimum=false&hl.encoder=html&hl.fl=name_s&"));
+                Assert.That(response.GetSnippets("1", item => item.Name), Is.EqualTo(new[] { "<em>Red</em> Bike" }));
+                Assert.That(response.GetSnippets("1", nameof(CatalogItem.Name)), Is.EqualTo(new[] { "<em>Red</em> Bike" }));
+                Assert.That(response.GetSnippets("1", item => item.Description), Is.Empty);
+                Assert.That(response.GetSnippets("2", item => item.Name), Is.Empty);
+            });
+        }
+
+        [Test]
+        public void HL_WithNoFields_ThrowsArgumentException()
+        {
+            Assert.Throws<ArgumentException>(() => new HL(Array.Empty<HighlightField>()));
         }
 
         private static string Page(string nextCursorMark, params string[] ids)

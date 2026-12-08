@@ -15,16 +15,16 @@ namespace SolrCore.Linq
             return new SolrQuery<TKey, TEntity>(repository);
         }
 
-        public static SolrQuery<TKey, TEntity> Where<TKey, TEntity>(this ISolrRepository<TKey, TEntity> repository, Expression<Func<TEntity, bool>> predicate)
+        public static SolrQuery<TKey, TEntity> Where<TKey, TEntity>(this ISolrRepository<TKey, TEntity> repository, Expression<Func<TEntity, bool>> predicate, string? tag = null)
             where TEntity : class where TKey : IEquatable<TKey>
         {
-            return repository.Query().Where(predicate);
+            return repository.Query().Where(predicate, tag);
         }
 
-        public static SolrQuery<TKey, TEntity> Where<TKey, TEntity>(this ISolrRepository<TKey, TEntity> repository, Query filter)
+        public static SolrQuery<TKey, TEntity> Where<TKey, TEntity>(this ISolrRepository<TKey, TEntity> repository, Query filter, string? tag = null)
             where TEntity : class where TKey : IEquatable<TKey>
         {
-            return repository.Query().Where(filter);
+            return repository.Query().Where(filter, tag);
         }
 
         public static SolrQuery<TKey, TEntity> Search<TKey, TEntity>(this ISolrRepository<TKey, TEntity> repository, Expression<Func<TEntity, bool>> predicate)

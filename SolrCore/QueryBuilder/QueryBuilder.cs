@@ -148,6 +148,16 @@ namespace SolrCore.QueryBuilder
 
             foreach (var query in _queries)
             {
+                if (query is IParameterGroup group)
+                {
+                    foreach (var parameter in group.GetParameters(dto))
+                    {
+                        yield return parameter;
+                    }
+
+                    continue;
+                }
+
                 yield return query;
             }
         }

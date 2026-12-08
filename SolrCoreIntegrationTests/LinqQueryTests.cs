@@ -281,6 +281,113 @@ namespace SolrCoreIntegrationTests
             Assert.That(response.Facets.GetBuckets("tags").Select(bucket => bucket.Value), Is.EquivalentTo(new[] { "red", "sport" }));
         }
 
+        [Test]
+        public async Task FacetBy_WhenItExcludesATaggedFilter_CountsAsIfThatFilterWereNotThere()
+        {
+            var expectedAllTags = _catalog
+                .SelectMany(product => product.Tags ?? new List<string>())
+                .GroupBy(tag => tag)
+                .Select(group => new FacetBucket(group.Key, group.Count()))
+                .OrderByDescending(bucket => bucket.Count);
+            var redProducts = _catalog.Where(product => product.Tags != null && product.Tags.Contains("red")).ToList();
+
+            var response = await Catalog()
+                .Where(product => product.Tags!.Contains("red"), tag: "tags")
+                .FacetBy(product => product.Tags, excludeTag: "tags")
+                .FacetByQuery("cheapRed", product => product.Price < 10)
+                .Take(100)
+                .ToResponseAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(response.Response.Docs.Select(product => product.Id), Is.EquivalentTo(redProducts.Select(product => product.Id)));
+                Assert.That(response.GetBuckets(product => product.Tags), Is.EqualTo(expectedAllTags));
+                Assert.That(response.Facets.GetCount("cheapRed"), Is.EqualTo(redProducts.Count(product => product.Price < 10)));
+            });
+        }
+
+        [Test]
+        public async Task FacetBy_WhenItExcludesATaggedFilter_StillLeavesOutSoftDeletedProducts()
+        {
+            var tag = Guid.NewGuid().ToString("N");
+            var red = new Product { Tag = tag, Name = "Red", Tags = new List<string> { "red" } };
+            var blue = new Product { Tag = tag, Name = "Blue", Tags = new List<string> { "blue" } };
+            var deletedBlue = new Product { Tag = tag, Name = "Deleted blue", Tags = new List<string> { "blue" } };
+            await SolrServer.Products.AddRangeAsync(new[] { red, blue, deletedBlue }, SolrCommit.Soft);
+            await SolrServer.Products.DeleteAsync<Product>(deletedBlue.Id, SolrCommit.Soft);
+
+            var response = await SolrServer.Products
+                .Where(product => product.Tag == tag)
+                .Where(product => product.Tags!.Contains("red"), tag: "color")
+                .FacetBy(product => product.Tags, excludeTag: "color")
+                .Take(0)
+                .ToResponseAsync();
+
+            Assert.That(response.GetBuckets(product => product.Tags), Is.EquivalentTo(new[] { new FacetBucket("red", 1), new FacetBucket("blue", 1) }));
+        }
+
+        [Test]
+        public async Task Where_WithATaggedParentWhich_IsAcceptedAndCanBeExcluded()
+        {
+            var tag = Guid.NewGuid().ToString("N");
+            var withExpensivePart = new Product { Tag = tag, Name = "Expensive", Parts = new List<Part> { new Part { Name = "Frame", Price = 500 } } };
+            var withCheapPart = new Product { Tag = tag, Name = "Cheap", Parts = new List<Part> { new Part { Name = "Bell", Price = 5 } } };
+            await SolrServer.Products.AddRangeAsync(new[] { withExpensivePart, withCheapPart }, SolrCommit.Soft);
+
+            var response = await SolrServer.Products
+                .Where(product => product.Tag == tag)
+                .Where(new ParentWhich(plusNestPath: new PlusNestPath(
+                    new NestPath(Product.Translations[nameof(Product.Parts)]),
+                    new ByRange<Part>(nameof(Part.Price), 100, null))), tag: "parts")
+                .FacetBy(product => product.Name, excludeTag: "parts")
+                .ToResponseAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(response.Response.Docs.Select(product => product.Name), Is.EqualTo(new[] { "Expensive" }));
+                Assert.That(response.GetBuckets(product => product.Name).Select(bucket => bucket.Value), Is.EquivalentTo(new[] { "Expensive", "Cheap" }));
+            });
+        }
+
+        [Test]
+        public async Task Highlight_WhenSearchingText_MarksTheMatchesAndEscapesTheRest()
+        {
+            var tag = Guid.NewGuid().ToString("N");
+            var bike = new Product { Tag = tag, Name = "Bike", Description = "A fast red bike for <b>city</b> streets." };
+            var bell = new Product { Tag = tag, Name = "Bell", Description = "A loud blue bell." };
+            await SolrServer.Products.AddRangeAsync(new[] { bike, bell }, SolrCommit.Soft);
+
+            var response = await SolrServer.Products
+                .Search(product => product.Tag == tag && product.Description == "red")
+                .Highlight(product => product.Description)
+                .ToResponseAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(response.Response.Docs.Select(product => product.Name), Is.EqualTo(new[] { "Bike" }));
+                Assert.That(response.GetSnippets(bike.Id, product => product.Description), Is.EqualTo(new[] { "A fast <em>red</em> bike for &lt;b&gt;city&lt;&#x2F;b&gt; streets." }));
+                Assert.That(response.GetSnippets(bell.Id, product => product.Description), Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task Highlight_WithMoreSnippetsAndMatchesFarApart_ReturnsOneSnippetPerMatch()
+        {
+            var tag = Guid.NewGuid().ToString("N");
+            var filler = string.Concat(Enumerable.Repeat("The seat is black and comfortable on long rides. ", 6));
+            var product = new Product { Tag = tag, Description = $"The frame is red. {filler}The bell is red too." };
+            await SolrServer.Products.AddAsync(product, SolrCommit.Soft);
+
+            var oneSnippet = await SolrServer.Products.Search(item => item.Tag == tag && item.Description == "red").Highlight(item => item.Description).ToResponseAsync();
+            var twoSnippets = await SolrServer.Products.Search(item => item.Tag == tag && item.Description == "red").Highlight(item => item.Description, snippets: 2).ToResponseAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(oneSnippet.GetSnippets(product.Id, item => item.Description), Has.Count.EqualTo(1));
+                Assert.That(twoSnippets.GetSnippets(product.Id, item => item.Description), Has.Count.EqualTo(2));
+            });
+        }
+
         private SolrQuery<string, Product> Catalog()
         {
             return SolrServer.Products.Where(product => product.Tag == _catalogTag);

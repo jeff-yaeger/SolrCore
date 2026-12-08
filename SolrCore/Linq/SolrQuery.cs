@@ -8,6 +8,7 @@ namespace SolrCore.Linq
     using System.Threading;
     using System.Threading.Tasks;
     using Facets;
+    using Highlighting;
     using Models;
     using Repository;
     using SolrCore.Query;
@@ -20,7 +21,8 @@ namespace SolrCore.Linq
         private const string ScoreField = "score";
 
         private readonly Facet[] _facets;
-        private readonly Query[] _filters;
+        private readonly FQ[] _filters;
+        private readonly HighlightField[] _highlights;
         private readonly bool _ignoreDefaultQueries;
         private readonly ISolrRepository<TKey, TEntity> _repository;
         private readonly int? _rows;
@@ -29,11 +31,11 @@ namespace SolrCore.Linq
         private readonly int? _start;
 
         internal SolrQuery(ISolrRepository<TKey, TEntity> repository)
-            : this(repository, Array.Empty<Query>(), Array.Empty<Query>(), Array.Empty<SortField>(), Array.Empty<Facet>(), start: null, rows: null, ignoreDefaultQueries: false)
+            : this(repository, Array.Empty<FQ>(), Array.Empty<Query>(), Array.Empty<SortField>(), Array.Empty<Facet>(), Array.Empty<HighlightField>(), start: null, rows: null, ignoreDefaultQueries: false)
         {
         }
 
-        private SolrQuery(ISolrRepository<TKey, TEntity> repository, Query[] filters, Query[] searches, SortField[] sortFields, Facet[] facets, int? start, int? rows, bool ignoreDefaultQueries)
+        private SolrQuery(ISolrRepository<TKey, TEntity> repository, FQ[] filters, Query[] searches, SortField[] sortFields, Facet[] facets, HighlightField[] highlights, int? start, int? rows, bool ignoreDefaultQueries)
         {
             ArgumentNullException.ThrowIfNull(repository);
             _repository = repository;
@@ -41,22 +43,24 @@ namespace SolrCore.Linq
             _searches = searches;
             _sortFields = sortFields;
             _facets = facets;
+            _highlights = highlights;
             _start = start;
             _rows = rows;
             _ignoreDefaultQueries = ignoreDefaultQueries;
         }
 
-        public SolrQuery<TKey, TEntity> Where(Expression<Func<TEntity, bool>> predicate)
+        public SolrQuery<TKey, TEntity> Where(Expression<Func<TEntity, bool>> predicate, string? tag = null)
         {
             ArgumentNullException.ThrowIfNull(predicate);
             var filter = PredicateTranslator.Translate(predicate);
-            return filter is AllQuery ? this : Where(filter);
+            return filter is AllQuery ? this : Where(filter, tag);
         }
 
-        public SolrQuery<TKey, TEntity> Where(Query filter)
+        public SolrQuery<TKey, TEntity> Where(Query filter, string? tag = null)
         {
             ArgumentNullException.ThrowIfNull(filter);
-            return Copy(filters: [.. _filters, filter]);
+            var filterQuery = tag == null ? new FQ(filter) : new TaggedFQ(tag, filter);
+            return Copy(filters: [.. _filters, filterQuery]);
         }
 
         public SolrQuery<TKey, TEntity> Search(Expression<Func<TEntity, bool>> predicate)
@@ -113,31 +117,31 @@ namespace SolrCore.Linq
             return Copy(ignoreDefaultQueries: true);
         }
 
-        public SolrQuery<TKey, TEntity> FacetBy<TValue>(Expression<Func<TEntity, TValue>> field, int limit = 10)
+        public SolrQuery<TKey, TEntity> FacetBy<TValue>(Expression<Func<TEntity, TValue>> field, int limit = 10, string? excludeTag = null)
         {
             ArgumentNullException.ThrowIfNull(field);
             var fieldName = FieldPath.GetFieldName(field);
-            return Facet(new TermsFacet(fieldName, fieldName, limit));
+            return Facet(new TermsFacet(fieldName, fieldName, limit) { ExcludeTag = excludeTag });
         }
 
-        public SolrQuery<TKey, TEntity> FacetByRange<TValue>(Expression<Func<TEntity, TValue>> field, double start, double end, double gap)
+        public SolrQuery<TKey, TEntity> FacetByRange<TValue>(Expression<Func<TEntity, TValue>> field, double start, double end, double gap, string? excludeTag = null)
         {
             ArgumentNullException.ThrowIfNull(field);
             var fieldName = FieldPath.GetFieldName(field);
-            return Facet(new RangeFacet(fieldName, fieldName, start, end, gap));
+            return Facet(new RangeFacet(fieldName, fieldName, start, end, gap) { ExcludeTag = excludeTag });
         }
 
-        public SolrQuery<TKey, TEntity> FacetByRange<TValue>(Expression<Func<TEntity, TValue>> field, DateTime start, DateTime end, string gap)
+        public SolrQuery<TKey, TEntity> FacetByRange<TValue>(Expression<Func<TEntity, TValue>> field, DateTime start, DateTime end, string gap, string? excludeTag = null)
         {
             ArgumentNullException.ThrowIfNull(field);
             var fieldName = FieldPath.GetFieldName(field);
-            return Facet(new RangeFacet(fieldName, fieldName, start, end, gap));
+            return Facet(new RangeFacet(fieldName, fieldName, start, end, gap) { ExcludeTag = excludeTag });
         }
 
-        public SolrQuery<TKey, TEntity> FacetByQuery(string name, Expression<Func<TEntity, bool>> predicate)
+        public SolrQuery<TKey, TEntity> FacetByQuery(string name, Expression<Func<TEntity, bool>> predicate, string? excludeTag = null)
         {
             ArgumentNullException.ThrowIfNull(predicate);
-            return Facet(new QueryFacet(name, PredicateTranslator.Translate(predicate)));
+            return Facet(new QueryFacet(name, PredicateTranslator.Translate(predicate)) { ExcludeTag = excludeTag });
         }
 
         public SolrQuery<TKey, TEntity> Facet(Facet facet)
@@ -149,6 +153,13 @@ namespace SolrCore.Linq
             }
 
             return Copy(facets: [.. _facets, facet]);
+        }
+
+        public SolrQuery<TKey, TEntity> Highlight<TValue>(Expression<Func<TEntity, TValue>> field, int snippets = 1, int fragmentSize = 100)
+        {
+            ArgumentNullException.ThrowIfNull(field);
+            var highlight = new HighlightField(FieldPath.GetFieldName(field), snippets, fragmentSize);
+            return Copy(highlights: [.. _highlights.Where(existing => existing.FieldName != highlight.FieldName), highlight]);
         }
 
         public QueryBuilder ToQueryBuilder()
@@ -172,6 +183,11 @@ namespace SolrCore.Linq
             if (_facets.Length > 0)
             {
                 parameters.Add(new JsonFacet(_facets));
+            }
+
+            if (_highlights.Length > 0)
+            {
+                parameters.Add(new HL(_highlights));
             }
 
             return new QueryBuilder(parameters.ToArray());
@@ -271,11 +287,11 @@ namespace SolrCore.Linq
                 parameters.Add(new Q(_searches.Length == 1 ? _searches[0] : new AndOperator(_searches)));
             }
 
-            parameters.AddRange(_filters.Select(filter => new FQ(filter)));
+            parameters.AddRange(_filters);
             return parameters;
         }
 
-        private SolrQuery<TKey, TEntity> Copy(Query[]? filters = null, Query[]? searches = null, SortField[]? sortFields = null, Facet[]? facets = null, int? start = null, int? rows = null, bool? ignoreDefaultQueries = null)
+        private SolrQuery<TKey, TEntity> Copy(FQ[]? filters = null, Query[]? searches = null, SortField[]? sortFields = null, Facet[]? facets = null, HighlightField[]? highlights = null, int? start = null, int? rows = null, bool? ignoreDefaultQueries = null)
         {
             return new SolrQuery<TKey, TEntity>(
                 _repository,
@@ -283,6 +299,7 @@ namespace SolrCore.Linq
                 searches ?? _searches,
                 sortFields ?? _sortFields,
                 facets ?? _facets,
+                highlights ?? _highlights,
                 start ?? _start,
                 rows ?? _rows,
                 ignoreDefaultQueries ?? _ignoreDefaultQueries);

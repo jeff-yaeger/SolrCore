@@ -50,11 +50,11 @@ namespace SolrCoreWeb.Controllers
         {
             var response = await _solrRepository
                 .Where(item => name == null || item.Name == name)
-                .Where(item => maxPrice == null || item.Price <= maxPrice)
+                .Where(item => maxPrice == null || item.Price <= maxPrice, tag: "price")
                 .OrderBy(item => item.Price)
                 .ThenByDescending(item => item.CreatedDate)
                 .FacetBy(item => item.Type)
-                .FacetByRange(item => item.Price, 0, 200, 50)
+                .FacetByRange(item => item.Price, 0, 200, 50, excludeTag: "price")
                 .Take(10)
                 .ToResponseAsync();
 

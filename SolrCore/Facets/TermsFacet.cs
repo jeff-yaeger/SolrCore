@@ -29,6 +29,7 @@ namespace SolrCore.Facets
 
             // On SolrCloud each shard only reports its own top values, so without refine the counts can come back too low.
             writer.WriteBoolean("refine", true);
+            WriteDomain(writer);
             writer.WriteEndObject();
         }
     }

@@ -53,6 +53,7 @@ Then inject ISolrRepository<string, Item> and use it. These are the usings the e
 ```csharp
 using SolrCore;
 using SolrCore.Facets;
+using SolrCore.Highlighting;
 using SolrCore.Linq;
 using SolrCore.Models;
 using SolrCore.Query;
@@ -188,7 +189,49 @@ var onSaleCount = response.Facets.GetCount("onSale");
 - Each facet needs its own name. FacetBy and FacetByRange use the field's name, so to put both on one field, name one yourself with `.Facet(new TermsFacet("brandCounts", nameof(Item.Brand)))`.
 - With QueryBuilder, add `new JsonFacet(new TermsFacet("brands", nameof(Item.Brand)))` and read `response.Facets.GetBuckets("brands")`.
 - On SolrCloud, SolrCore asks each shard to recheck the top values, so their counts include every shard.
-- Not supported yet: keeping the other values' counts after the user picks one, like still showing "Giant (8)" once Trek is selected. Solr calls this tagging and excluding filters.
+
+#### Keeping the other choices visible
+
+When a user picks Trek, a normal facet only counts what's left, so every other brand drops to zero. To keep showing "Giant (8)" next to the selected Trek, tag the brand filter and tell the brand facet to ignore it:
+
+```csharp
+var response = await _items
+    .Where(item => item.Price <= 500)
+    .Where(item => selectedBrands.Contains(item.Brand), tag: "brand")
+    .FacetBy(item => item.Brand, excludeTag: "brand")
+    .FacetByRange(item => item.Price, 0, 500, 100)
+    .ToResponseAsync();
+```
+
+- The results still only include the selected brands.
+- The brand counts act as if no brand were picked, but they still respect every other filter, like the price limit and soft deletes.
+- The price ranges don't ignore anything, so they count only the selected brands.
+- Every facet type takes excludeTag. With QueryBuilder, use `new TaggedFQ("brand", query)` for the filter and `new TermsFacet(...) { ExcludeTag = "brand" }` for the facet.
+- Tags can only use letters, numbers, dots, dashes and underscores.
+
+### Highlighting
+
+Highlighting returns short snippets of the text with the search words marked, for showing under each result.
+
+```csharp
+var response = await _items
+    .Search(item => item.Description == searchText)
+    .Highlight(item => item.Description)
+    .ToResponseAsync();
+
+foreach (var item in response.Response.Docs)
+{
+    var snippets = response.GetSnippets(item.Id, result => result.Description);
+}
+```
+
+- Snippets are HTML. Solr escapes the document's own text, so a stored `<script>` comes back as `&lt;script&gt;`, and only the `<em>` tags around matches are real HTML. Style `em` with CSS to change how matches look.
+- Only Search is highlighted. Where filters don't mark anything, because Solr only highlights the main query.
+- Each field is only highlighted for what the search matched in that field.
+- Highlight works best on text fields like `_t` and `_txt_en`, which Solr splits into words.
+- Each Highlight call adds a field. snippets sets the most snippets per field, which defaults to 1. Matches close together share one snippet. fragmentSize sets about how many characters a snippet has, which defaults to 100.
+- A document with no match in a field returns no snippets, so you can fall back to the start of the text.
+- With QueryBuilder, add `new HL(new HighlightField(nameof(Item.Description)))` and read `response.GetSnippets(id, nameof(Item.Description))`.
 
 ### How many results come back
 
@@ -457,7 +500,8 @@ Supported now:
 
 - Adding, querying, atomic updates and deleting
 - Soft deletes
-- Facets
+- Facets, including keeping the other choices visible
+- Highlighting
 - Going through every result with cursor paging
 - Nested documents and ParentWhich queries
 - Several cores and several Solr servers in one app
@@ -466,7 +510,6 @@ Supported now:
 
 Not supported yet:
 
-- Highlighting
 - Grouping
 - Vector search
 

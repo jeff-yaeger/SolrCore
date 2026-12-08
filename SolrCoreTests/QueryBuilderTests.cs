@@ -8,6 +8,9 @@ namespace SolrCoreTests
 
     public class QueryBuilderTests
     {
+        private const string ExpectedTaggedParentWhich =
+            "?fq={!parent tag=parts which=\"*:* -_nest_path_:*\"}(+_nest_path_:\\/parts +name_s:Bell)&q=*:*&indent=false";
+
         private const string ExpectedJsonFacetQuery =
             "?q=*:*&indent=false&json.facet={\"names\":{\"type\":\"terms\",\"field\":\"name_s\",\"limit\":-1,\"refine\":true},\"active\":{\"type\":\"query\",\"q\":\"active_b:true\"}}";
 
@@ -225,6 +228,16 @@ namespace SolrCoreTests
         public void JsonFacet_WhenTwoFacetsHaveTheSameName_ThrowsArgumentException()
         {
             Assert.Throws<ArgumentException>(() => new JsonFacet(new TermsFacet("names", "Name"), new TermsFacet("names", "Type")));
+        }
+
+        [Test]
+        public void Render_WithATaggedParentWhich_PutsTheTagInsideItsBlock()
+        {
+            _builder = new Builder(_translations);
+
+            var queryBuilder = new QueryBuilder(new TaggedFQ("parts", new ParentWhich(plusNestPath: new PlusNestPath(new NestPath("parts"), new ByField("Name", "Bell")))));
+
+            Assert.That(queryBuilder.Render(_builder), Is.EqualTo(ExpectedTaggedParentWhich));
         }
     }
 }

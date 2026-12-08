@@ -45,6 +45,7 @@ namespace SolrCore.Facets
             writer.WriteString("type", "range");
             writer.WriteString("field", GetFieldName(_fieldName, builder));
             _writeRange(writer);
+            WriteDomain(writer);
             writer.WriteEndObject();
         }
     }

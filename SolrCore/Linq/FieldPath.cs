@@ -33,7 +33,7 @@ namespace SolrCore.Linq
                 return fieldName;
             }
 
-            throw new ArgumentException($"Pick a property of the document, like p => p.Price. SolrCore can't sort or facet by {fieldSelector}.", nameof(fieldSelector));
+            throw new ArgumentException($"Pick a property of the document, like p => p.Price. SolrCore can't sort, facet or highlight by {fieldSelector}.", nameof(fieldSelector));
         }
 
         public static bool IsNullable(Type type)
