@@ -70,7 +70,7 @@ namespace SolrCoreTests
 
             var result = queryBuilder.Render(_builder);
             const string compare =
-                "?fl=name_s,price_d,Random,[child childFilter=(child_createdDate_dt:[\"NOW-2DAYS\" TO \"NOW\"] OR (child_name_s:Bob AND child_type_i:15)) limit=10 sort=child_price_d desc fl=child_price_d,child_type_i]&fq=price_d:99.0&fq=type_i:1&q.op=AND&q=((date_dt:[\"2023-04-20T12:00:00Z\" TO \"2023-04-22T12:00:00Z\"] AND ((name_s:Popsicles AND price_d:5)^1.3 OR (name_s:Bicycles AND  NOT type_i:3))) AND active_b:true)&rows=10&sort=name_s desc&start=1&indent=true&id:\"1\"id:\"2\"&id:\"3\"id:\"Cheese\"";
+                "?fl=name_s,price_d,Random,[child childFilter=(child_createdDate_dt:[\"NOW-2DAYS\" TO \"NOW\"] OR (child_name_s:Bob AND child_type_i:15)) limit=10 sort=child_price_d desc fl=child_price_d,child_type_i]&fq=price_d:99.0&fq=type_i:1&q.op=AND&q=(((date_dt:[\"2023-04-20T12:00:00Z\" TO \"2023-04-22T12:00:00Z\"] AND ((name_s:Popsicles AND price_d:5)^1.3 OR (name_s:Bicycles AND  NOT type_i:3)))) AND active_b:true)&rows=10&sort=name_s desc&start=1&indent=true&id:\"1\" id:\"2\"&id:\"3\" id:\"Cheese\"";
 
             Assert.That(result, Is.EqualTo(compare));
         }
@@ -135,6 +135,16 @@ namespace SolrCoreTests
                 "?q={!child of=\"name_s:Popsicles -_nest_path_:\\\\/path\\\\/to\\\\/child\\\\/*\"}(+_nest_path_:\\/different\\/path\\/to\\/child +price_d:1.01)&rows=100000&indent=false";
 
             Assert.That(result, Is.EqualTo(compare));
+        }
+
+        [Test]
+        public void Render_WhenQueryHasSeveralClausesAndADefaultQuery_AppliesTheDefaultQueryToEveryClause()
+        {
+            _builder = new Builder(_translations, _defaultQueries);
+
+            var queryBuilder = new QueryBuilder(new Q(new SameOperatorQuery(new ByField("Name", "Bike"), new ByField("Name", "Car"))));
+
+            Assert.That(queryBuilder.Render(_builder), Does.Contain("q=((name_s:\"Bike\" name_s:\"Car\") AND active_b:true)"));
         }
     }
 }

@@ -19,7 +19,7 @@ namespace SolrCore.QueryBuilder
             dto.Sb.Append("q=");
             if (!dto.IgnoreDefaultQueries && dto.DefaultQueries != null && dto.DefaultQueries.Count > 0)
             {
-                var newQuery = _query;
+                Query newQuery = new GroupedQuery(_query);
                 foreach (var defaultQuery in dto.DefaultQueries)
                 {
                     newQuery = defaultQuery.Operator == QueryOperator.And ? newQuery.And(defaultQuery.Query) : newQuery.Or(defaultQuery.Query);

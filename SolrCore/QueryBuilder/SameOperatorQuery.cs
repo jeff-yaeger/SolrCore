@@ -18,14 +18,19 @@ namespace SolrCore.QueryBuilder
 
         public override void Build(Builder dto)
         {
-            foreach (var query in _queries)
+            for (var i = 0; i < _queries.Length; i++)
             {
-                if (query is IQuote quote)
+                if (_queries[i] is IQuote quote)
                 {
                     quote.AddQuotes();
                 }
 
-                query.Build(dto);
+                if (i > 0)
+                {
+                    dto.Sb.Append(' ');
+                }
+
+                _queries[i].Build(dto);
             }
         }
     }
