@@ -1,5 +1,6 @@
 namespace SolrCore.QueryBuilder
 {
+    using System.Collections.Generic;
     using SolrCore.Query;
 
     public class FQ : Query
@@ -9,6 +10,14 @@ namespace SolrCore.QueryBuilder
         public FQ(params IQuery[] queries)
         {
             _queries = queries;
+        }
+
+        protected IReadOnlyList<IQuery> Queries
+        {
+            get
+            {
+                return _queries;
+            }
         }
 
         public override string Render(Builder dto)

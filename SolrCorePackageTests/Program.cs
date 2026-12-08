@@ -4,6 +4,7 @@ namespace SolrCorePackageTests
     using Microsoft.Extensions.DependencyInjection;
     using SolrCore;
     using SolrCore.EntityDefaults;
+    using SolrCore.Linq;
     using SolrCore.Models;
     using SolrCore.Query;
     using SolrCore.QueryBuilder;
@@ -50,6 +51,29 @@ namespace SolrCorePackageTests
             Expect(added.Count == 1, "the added item to be found");
             Expect(added[0].CreatedBy == PackageEntitySetter.UserId, "the add-on to set CreatedBy");
             Expect(added[0].Price == 12.5, "the price to round-trip");
+
+            var foundWithLinq = await items.Where(item => item.Name == name && item.Price > 12).CountAsync();
+            Expect(foundWithLinq == 1, "a LINQ query to find the added item");
+
+            var priceFacet = await items.Where(item => item.Name == name).Where(item => item.Price > 50, tag: "price").FacetBy(item => item.Price, excludeTag: "price").Take(0).ToResponseAsync();
+            Expect(priceFacet.Response.NumFound == 0 && priceFacet.GetBuckets(item => item.Price).Single().Count == 1, "a facet to count the added item while ignoring the tagged price filter");
+
+            var nameFacet = await items.Where(item => item.Name == name).FacetBy(item => item.Name, subFacets: byName => byName.FacetBy(item => item.Price)).Take(0).ToResponseAsync();
+            Expect(nameFacet.GetBuckets(item => item.Name).Single().Facets.GetBuckets("Price").Single().Count == 1, "a facet inside a facet bucket");
+
+            var groups = await items.Where(item => item.Name == name).GroupBy(item => item.Price).ToListAsync();
+            Expect(groups.Single().DocList.NumFound == 1, "grouping to put the added item in one group");
+
+            var selectedPrice = await items.Where(item => item.Name == name).Select(item => item.Price).FirstOrDefaultAsync();
+            Expect(selectedPrice == 12.5, "Select to return the price");
+
+            var readWithCursor = 0;
+            await foreach (var item in items.Where(item => item.Name == name).AsAsyncEnumerable())
+            {
+                readWithCursor++;
+            }
+
+            Expect(readWithCursor == 1, "cursor paging to read the added item");
 
             await items.UpdateAsync(new PackageItemPriceUpdate { Id = added[0].Id, Price = new Set(99.0) });
             var updated = await FindByNameAsync(items, name);

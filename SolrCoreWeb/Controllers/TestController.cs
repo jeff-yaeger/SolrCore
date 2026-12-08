@@ -3,6 +3,7 @@ namespace SolrCoreWeb.Controllers
     using Microsoft.AspNetCore.Mvc;
     using Models;
     using SolrCore;
+    using SolrCore.Linq;
     using SolrCore.Models;
     using SolrCore.Query;
     using SolrCore.QueryBuilder;
@@ -42,6 +43,34 @@ namespace SolrCoreWeb.Controllers
 
             var response = await _solrRepository.GetAsync(query);
             return Ok(response);
+        }
+
+        [HttpGet("Search")]
+        public async Task<IActionResult> Search(string? name, double? maxPrice)
+        {
+            var response = await _solrRepository
+                .Where(item => name == null || item.Name == name)
+                .Where(item => maxPrice == null || item.Price <= maxPrice, tag: "price")
+                .OrderBy(item => item.Price)
+                .ThenByDescending(item => item.CreatedDate)
+                .FacetBy(item => item.Type)
+                .FacetByRange(item => item.Price, 0, 200, 50, excludeTag: "price")
+                .Take(10)
+                .ToResponseAsync();
+
+            return Ok(new
+            {
+                response.Response.NumFound,
+                Items = response.Response.Docs,
+                Types = response.GetBuckets(item => item.Type),
+                Prices = response.GetBuckets(item => item.Price)
+            });
+        }
+
+        [HttpGet("Export")]
+        public IAsyncEnumerable<Item> Export()
+        {
+            return _solrRepository.Where(item => item.Active).OrderBy(item => item.CreatedDate).AsAsyncEnumerable(pageSize: 500);
         }
 
         [HttpGet("GetParents")]

@@ -15,6 +15,24 @@ Tested against Solr 9.11 and 10.1, standalone and SolrCloud.
 
 Changes:
 
+v11.1.0 -
+
+- Added LINQ queries: `_items.Where(item => item.Price > 10).OrderBy(item => item.Price).Take(20).ToListAsync()`. Add `using SolrCore.Linq;`.
+- Where and Search take lambdas or any SolrCore query, so the two styles mix. ToQueryBuilder turns a LINQ query into a QueryBuilder.
+- Added AsAsyncEnumerable for reading every match with Solr's cursor paging: `await foreach (var item in _items.Where(item => item.Active).AsAsyncEnumerable())`. SolrCore adds the id to the sort, which cursor paging needs.
+- Added facets: FacetBy, FacetByRange and FacetByQuery in LINQ, and JsonFacet in QueryBuilder. Read the counts with `response.GetBuckets(item => item.Brand)` or `response.Facets`.
+- Facets can ignore a tagged filter, so other choices keep their counts after the user picks one: `.Where(item => brands.Contains(item.Brand), tag: "brand").FacetBy(item => item.Brand, excludeTag: "brand")`. QueryBuilder has TaggedFQ and ExcludeTag on each facet.
+- Added highlighting: `.Search(...).Highlight(item => item.Description)`, then `response.GetSnippets(item.Id, item => item.Description)`. Snippets are HTML-escaped, with only the `<em>` around matches left as HTML. QueryBuilder has HL.
+- Added grouping: `.OrderBy(item => item.Price).GroupBy(item => item.Brand, perGroup: 3).ToListAsync()` returns the best 3 of each brand. QueryBuilder has Group. On SolrCloud the total group count can be too high, as the README explains.
+- Added vector search: `.SearchNearest(item => item.Embedding, queryEmbedding, topK: 10)`. QueryBuilder has Knn. Your schema needs a DenseVectorField.
+- OrderBy in LINQ puts documents with a missing value where C# puts null: first ascending, last descending. It sorts on `exists(field)` first for properties that can be null.
+- Facets can have facets inside each bucket: `.FacetBy(item => item.Brand, subFacets: brand => brand.FacetByRange(item => item.Price, 0, 500, 100))`. QueryBuilder facets have SubFacets. Read the facets inside a query facet with `response.Facets.GetFacets(name)`.
+- Added Any and All on nested documents: `.Where(item => item.Parts.Any(part => part.Price > 100))`. `item.Parts != null` means the item has at least one part.
+- Added Select, which asks Solr only for the fields the lambda reads: `.Select(item => new { item.Name, item.Price })`.
+- Added ToScoredListAsync, which returns each document with its score.
+- SolrResponse has new Facets, Highlighting and Grouped properties. If your app sends a SolrResponse out as JSON, that JSON now includes "facets", "highlighting" and "grouped".
+- Nothing changed for existing queries. QueryBuilder works the same as before.
+
 v11.0.2 -
 
 - Fixed the first search after an app starts returning soft-deleted documents. The soft delete check is set up in the entity's static constructor, and .NET hadn't run it yet. Each repository now runs it when it's created.

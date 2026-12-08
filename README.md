@@ -52,6 +52,10 @@ Then inject ISolrRepository<string, Item> and use it. These are the usings the e
 
 ```csharp
 using SolrCore;
+using SolrCore.Facets;
+using SolrCore.Grouping;
+using SolrCore.Highlighting;
+using SolrCore.Linq;
 using SolrCore.Models;
 using SolrCore.Query;
 using SolrCore.QueryBuilder;
@@ -61,19 +65,76 @@ using SolrCore.Repository;
 ```csharp
 await _items.AddAsync(new Item { Name = "Bike", Price = 120 });
 
-var query = new QueryBuilder(
-    new Q(new ByField(nameof(Item.Name), "Bike")),
-    new Rows(10));
-
-var response = await _items.GetAsync(query);
-var bikes = response.Response.Docs;
+var bikes = await _items
+    .Where(item => item.Name == "Bike")
+    .ToListAsync();
 ```
 
 New documents show up in searches within about a second. See "Commits" if you need them sooner.
 
 ## Querying
 
-Use your property names in queries and SolrCore turns them into Solr field names. Values are escaped, so user input can't change the query.
+There are two ways to write a query, and you can mix them:
+
+- **LINQ** reads like Entity Framework and covers most everyday queries.
+- **QueryBuilder** covers the rest of Solr: boosts, raw Solr syntax and nested documents.
+
+Both escape values, so user input can't change the query.
+
+### LINQ
+
+```csharp
+var bikes = await _items
+    .Where(item => item.Price >= 50 && item.Price <= 500)
+    .Where(item => item.Name == "Bike" || item.Name == "Scooter")
+    .OrderByDescending(item => item.Price)
+    .Skip(20)
+    .Take(20)
+    .ToListAsync();
+```
+
+What you can write in a lambda:
+
+- Comparisons: `==`, `!=`, `<`, `<=`, `>` and `>=`, with the value on either side.
+- Combinations: `&&`, `||` and `!`.
+- Missing values: `item.Name == null`, `item.Name != null` and `item.Quantity.HasValue`.
+- A bool property on its own, like `item => item.Active`.
+- One of several values: `names.Contains(item.Name)`, where names is a list or array in your code.
+- A field with more than one value: `item.Tags.Contains("red")`.
+- A prefix: `item.Name.StartsWith("Bi")`.
+- Nested documents: `item.Parts.Any(part => part.Price > 100)`, `item.Parts.All(...)` and `item.Parts.Any()`. See [Nested documents](#nested-documents).
+- Variables, properties and method calls from your own code. SolrCore works out their values before sending the query.
+
+Anything else, like `item.Name.Contains("ik")` or `item.Name.Length`, throws a NotSupportedException when you build the query, not when it runs. Write that part with QueryBuilder instead.
+
+Filtering or searching:
+
+- **Where** filters. Solr caches filters, and they don't change the relevance score. Each Where is sent as its own filter (fq).
+- **Search** is the main query (q), and it decides the score. Use it when the order of results should depend on how well they match.
+
+Running the query:
+
+- **ToListAsync** returns the documents.
+- **ToResponseAsync** returns the whole SolrResponse, including NumFound.
+- **FirstOrDefaultAsync** asks Solr for one row.
+- **CountAsync** and **AnyAsync** ask for no rows and read NumFound.
+- **AsAsyncEnumerable** reads every match, a page at a time. See [Going through every result](#going-through-every-result).
+- **ToScoredListAsync** returns each document with its score, which is how well it matched the search. Higher is better. With SearchNearest, it's how close the vector is.
+- **Select** shapes the results, like `.Select(item => new { item.Name, item.Price })`. SolrCore asks Solr only for the fields the lambda reads, then runs the lambda on each document. If the lambda needs the whole document, like passing it to a method, Solr returns every field. Select works with Skip, Take, ToListAsync, FirstOrDefaultAsync and AsAsyncEnumerable.
+
+Other things to know:
+
+- `==` on a text field matches words, not the exact value. Solr splits text fields like `_t` and `_txt` into words, so `item.Name == "Red Bike"` finds documents containing both words. On string fields like `_s`, `==` is an exact match.
+- Enums are compared as numbers, the way SolrCore saves them.
+- A query object can be reused. Where, OrderBy and the rest return a new query and leave the original alone.
+- OrderBy puts missing values where C# puts null: first with OrderBy, last with OrderByDescending. On its own, Solr sorts a missing number as 0 and a missing string last. To do this, SolrCore sorts on `exists(field)` first for properties that can be null, like `double?` and `string`. Properties that can't be null, like `int` and `DateTime`, sort on the value alone.
+- Patterns Solr can't run, like `item.Name.Contains("ik")`, `item.Tags.Count > 1` or comparing two fields, throw a NotSupportedException when you call Where, before anything is sent.
+- To include soft-deleted documents, add `.IgnoreDefaultQueries()`.
+- Contains handles long lists. In testing against Solr 9, 100,000 values worked on both standalone Solr and SolrCloud.
+
+### QueryBuilder
+
+Use your property names in queries and SolrCore turns them into Solr field names.
 
 ```csharp
 var query = new QueryBuilder(
@@ -93,6 +154,175 @@ var query = new QueryBuilder(
 ```csharp
 var startsWithBik = new Raw("name_s:Bik*");
 ```
+
+### Mixing LINQ and QueryBuilder
+
+Where and Search also take any QueryBuilder query, so one advanced part doesn't push the whole query back to QueryBuilder:
+
+```csharp
+var bikes = await _items
+    .Where(item => item.Price >= 10)
+    .Search(new Raw("name_s:Bike^2 OR name_s:Bicycle"))
+    .Take(20)
+    .ToListAsync();
+```
+
+Going the other way, ToQueryBuilder turns a LINQ query into a QueryBuilder you can pass to GetAsync.
+
+### Facets
+
+Facets count how many results have each value, like "Trek (12), Giant (8)" next to search results.
+
+```csharp
+var response = await _items
+    .Where(item => item.Price <= 500)
+    .FacetBy(item => item.Brand)
+    .FacetByRange(item => item.Price, 0, 500, 100)
+    .FacetByQuery("onSale", item => item.OnSale)
+    .Take(20)
+    .ToResponseAsync();
+
+var brands = response.GetBuckets(item => item.Brand);
+var priceRanges = response.GetBuckets(item => item.Price);
+var onSaleCount = response.Facets.GetCount("onSale");
+```
+
+- **FacetBy** counts each value of a field, most common first. It returns the top 10. Pass a limit for more, or `TermsFacet.AllValues` for all of them.
+- **FacetByRange** counts values in equal ranges. For dates, the gap is Solr date math like "+1MONTH" or "+7DAYS".
+- **FacetByQuery** counts the results that match a lambda. Read it back by the name you gave it.
+- Each bucket has a Value and a Count. Values come back as text, the way Solr sends them: "Trek", "100.0" or "2026-01-01T00:00:00Z".
+- Facets count every match, not just the page that came back. Use `.Take(0)` when you only need the counts.
+- FacetBy and FacetByRange are named after the property, so `response.Facets.GetBuckets(nameof(Item.Brand))` reads the same facet as `response.GetBuckets(item => item.Brand)`.
+- Each facet needs its own name. To put FacetBy and FacetByRange on one field, name one yourself with `.Facet(new TermsFacet("brandCounts", nameof(Item.Brand)))`.
+- With QueryBuilder, add `new JsonFacet(new TermsFacet("brands", nameof(Item.Brand)))` and read `response.Facets.GetBuckets("brands")`.
+- On SolrCloud, SolrCore asks each shard to recheck the top values, so their counts include every shard.
+
+#### Facets inside facets
+
+A facet can have its own facets, counted separately inside each bucket, like the price ranges for each brand:
+
+```csharp
+var response = await _items
+    .FacetBy(item => item.Brand, subFacets: brand => brand
+        .FacetByRange(item => item.Price, 0, 500, 100)
+        .FacetByQuery("onSale", item => item.OnSale))
+    .Take(0)
+    .ToResponseAsync();
+
+foreach (var brand in response.GetBuckets(item => item.Brand))
+{
+    var priceRanges = brand.Facets.GetBuckets(nameof(Item.Price));
+    var onSaleCount = brand.Facets.GetCount("onSale");
+}
+```
+
+- Every facet type takes subFacets, and they can go more than one level deep.
+- A bucket without nested facets has empty Facets.
+- A FacetByQuery with subFacets has its results in `response.Facets.GetFacets("onSale")`. GetCount still returns its count.
+- Two buckets are equal when they have the same value, count and nested facets.
+- With QueryBuilder, set SubFacets: `new TermsFacet("brands", nameof(Item.Brand)) { SubFacets = new[] { new RangeFacet(...) } }`.
+
+#### Keeping the other choices visible
+
+When a user picks Trek, a normal facet only counts what's left, so every other brand drops to zero. To keep showing "Giant (8)" next to the selected Trek, tag the brand filter and tell the brand facet to ignore it:
+
+```csharp
+var response = await _items
+    .Where(item => item.Price <= 500)
+    .Where(item => selectedBrands.Contains(item.Brand), tag: "brand")
+    .FacetBy(item => item.Brand, excludeTag: "brand")
+    .FacetByRange(item => item.Price, 0, 500, 100)
+    .ToResponseAsync();
+```
+
+- The results still only include the selected brands.
+- The brand counts act as if no brand were picked, but they still respect every other filter, like the price limit and soft deletes.
+- The price ranges don't ignore anything, so they count only the selected brands.
+- Every facet type takes excludeTag. With QueryBuilder, use `new TaggedFQ("brand", query)` for the filter and `new TermsFacet(...) { ExcludeTag = "brand" }` for the facet.
+- Tags can only use letters, numbers, dots, dashes and underscores.
+
+### Grouping
+
+Grouping returns the best few results for each value of a field, like the 3 cheapest bikes from each brand.
+
+```csharp
+var brands = await _items
+    .Where(item => item.Price <= 500)
+    .OrderBy(item => item.Price)
+    .GroupBy(item => item.Brand, perGroup: 3)
+    .Take(10)
+    .ToListAsync();
+
+foreach (var brand in brands)
+{
+    // brand.Value is "Trek", brand.DocList.NumFound is how many Trek items matched, brand.DocList.Docs holds the 3 cheapest.
+}
+```
+
+- perGroup sets how many documents each group returns, and defaults to 1.
+- After GroupBy, Skip and Take count groups, not documents.
+- OrderBy sorts the documents inside each group, and sorts the groups by their first document.
+- Value is text, the way Solr sends it: "Trek" or "20.0". Documents without the field share one group whose Value is null.
+- CountAsync returns the number of groups.
+- Group by a field with one value per document. Grouping by a field like `_ss` throws a SolrException, because Solr can't group by fields with more than one value.
+- **On SolrCloud, the group count can be too high.** Each shard counts its own groups, so a value on two shards is counted twice. In testing, 20 documents with 2 prices on 2 shards reported 4 groups. The groups and each group's NumFound are still right. Solr only counts exactly when every document with the same value is on the same shard.
+- With QueryBuilder, add `new Group(nameof(Item.Brand), limit: 3)` and read `response.GetGroups(nameof(Item.Brand))`.
+
+### Vector search
+
+Vector search finds the documents whose embeddings are closest to yours, for "more like this" or searching by meaning. Your app creates the embeddings, for example with an embedding model, and SolrCore stores and searches them.
+
+Solr's default schema has no vector field, so add one first. The vector size has to match your embedding model:
+
+```json
+{"add-field-type": {"name": "knn_vector_768", "class": "solr.DenseVectorField", "vectorDimension": 768, "similarityFunction": "cosine"}}
+{"add-field": {"name": "embedding_v768", "type": "knn_vector_768", "indexed": true, "stored": true}}
+```
+
+Store the embedding as a float array, then search with SearchNearest:
+
+```csharp
+[SolrFieldName("embedding_v768")]
+public float[]? Embedding { get; set; }
+```
+
+```csharp
+var similar = await _items
+    .Where(item => item.Active)
+    .SearchNearest(item => item.Embedding, queryEmbedding, topK: 10)
+    .Take(10)
+    .ToListAsync();
+```
+
+- Results come back closest first.
+- Where filters are applied before the nearest documents are picked, so you still get up to topK results that pass the filters.
+- A vector with the wrong number of values throws a SolrException with Solr's message about the dimension.
+- **On SolrCloud, each shard returns its own topK**, so you can get up to topK × shards results. In testing, topK 1 on 2 shards returned 2. Add `.Take(topK)` to get exactly topK.
+- With QueryBuilder, use `new Knn(nameof(Item.Embedding), queryEmbedding, topK: 10)` as the main query.
+
+### Highlighting
+
+Highlighting returns short snippets of the text with the search words marked, for showing under each result.
+
+```csharp
+var response = await _items
+    .Search(item => item.Description == searchText)
+    .Highlight(item => item.Description)
+    .ToResponseAsync();
+
+foreach (var item in response.Response.Docs)
+{
+    var snippets = response.GetSnippets(item.Id, result => result.Description);
+}
+```
+
+- Snippets are HTML. Solr escapes the document's own text, so a stored `<script>` comes back as `&lt;script&gt;`, and only the `<em>` tags around matches are real HTML. Style `em` with CSS to change how matches look.
+- Only Search is highlighted. Where filters don't mark anything, because Solr only highlights the main query.
+- Each field is only highlighted for what the search matched in that field.
+- Highlight works best on text fields like `_t` and `_txt_en`, which Solr splits into words.
+- Each Highlight call adds a field. snippets sets the most snippets per field, which defaults to 1. Matches close together share one snippet. fragmentSize sets about how many characters a snippet has, which defaults to 100.
+- A document with no match in a field returns no snippets, so you can fall back to the start of the text.
+- With QueryBuilder, add `new HL(new HighlightField(nameof(Item.Description)))` and read `response.GetSnippets(id, nameof(Item.Description))`.
 
 ### How many results come back
 
@@ -117,7 +347,7 @@ A query without Rows returns 10 results, the same as Solr's own default. NumFoun
   })
   ```
 
-- **For one query:** add `new Rows(...)`. It always wins.
+- **For one query:** add `.Take(...)` in LINQ or `new Rows(...)` in QueryBuilder. It always wins.
 
 Deletes don't depend on this setting. When SolrCore looks up which documents to soft delete, it pages through every match.
 
@@ -131,7 +361,24 @@ Be careful with very large Start values:
 - On SolrCloud, one query with a huge Start can crash Solr. In testing, start=1,000,000,000 crashed a SolrCloud node with a 512 MB heap, even though only 20,000 documents existed. Standalone Solr handled the same query fine.
 - On SolrCloud, start + rows must also be less than 2,147,483,647, or Solr rejects the query.
 
-If users can pick any page number, set a maximum page in your app. To go through every result, use cursor paging. SolrCore already uses it inside deletes, and a public way to use it is planned.
+If users can pick any page number, set a maximum page in your app. To go through every result, use AsAsyncEnumerable instead.
+
+### Going through every result
+
+To read every match, like for an export or a cleanup job, use AsAsyncEnumerable. It uses Solr's cursor paging, so the thousandth page is as fast as the first.
+
+```csharp
+await foreach (var item in _items.Where(item => item.Active).OrderBy(item => item.Created).AsAsyncEnumerable())
+{
+    await ExportAsync(item);
+}
+```
+
+- It asks Solr for 1,000 documents at a time. Pass pageSize to change that.
+- Take limits the total. Skip throws an InvalidOperationException, because a cursor always starts at the first result.
+- SolrCore adds the id to the end of the sort. A cursor picks up after the last document's sort values, and without the id, documents with the same values could be skipped or repeated. Solr rejects cursor queries without it.
+- Without OrderBy, results come back in relevance order.
+- A document that changes while the loop runs can be missed or show up twice, if the change moves it in the sort order. For jobs that also update what they read, sort by something that doesn't change, like the id.
 
 ### Empty and missing values
 
@@ -200,7 +447,7 @@ public class Product : SolrEntity<Product>, ISolrDocument<string>, ISolrSoftDele
 
 - Adding a product sets Active to true.
 - Deleting a product only sets Active to false. The rest of the document is kept.
-- To search everything, including deleted products, pass ignoreDefaultQueries: true to GetAsync.
+- To search everything, including deleted products, add `.IgnoreDefaultQueries()` in LINQ, or pass ignoreDefaultQueries: true to GetAsync.
 - The active check is sent to Solr as a filter, separate from your query, so it works with any query you write, including nested ones.
 
 If deleting needs to change more than Active, like who deleted it and when, make an update class that implements ISolrDeleteAsUpdate and fill it in with a write interceptor. The EntityDefaults add-on does this for you.
@@ -256,7 +503,19 @@ A property that holds another document, or a list of them, is saved as nested do
 public List<Part>? Parts { get; set; }
 ```
 
-**Finding parents by their children.** ParentWhich finds items with a part that costs 100 or more:
+**Finding parents by their children.** With LINQ, use Any or All on the list:
+
+```csharp
+var withExpensiveParts = await _items.Where(item => item.Active && item.Parts.Any(part => part.Price >= 100)).ToListAsync();
+var allPartsCheap = await _items.Where(item => item.Parts.All(part => part.Price < 20)).ToListAsync();
+```
+
+- Any and All work next to other conditions, inside `||` and behind `!`.
+- `item.Parts != null` means the item has at least one part, and `item.Parts == null` means it has none. Solr doesn't keep empty lists, so an item saved with an empty list has no parts.
+- All is true for items without parts, the same as in C#.
+- One level only. Any inside Any, or a part condition that reads the item, like `part.Price > item.Price`, throws a NotSupportedException.
+
+With QueryBuilder, ParentWhich finds items with a part that costs 100 or more:
 
 ```csharp
 var parentsWithExpensiveParts = new QueryBuilder(
@@ -344,18 +603,32 @@ Supported now:
 
 - Adding, querying, atomic updates and deleting
 - Soft deletes
+- Facets, including keeping the other choices visible
+- Highlighting
+- Grouping
+- Vector search
+- Going through every result with cursor paging
 - Nested documents and ParentWhich queries
 - Several cores and several Solr servers in one app
 - Solr 9 and Solr 10, standalone or SolrCloud
 - Basic authentication
 
-Not supported yet:
+## How SolrCore was built
 
-- Facets
-- Highlighting
-- Cursor paging for very large result sets
-- Grouping
-- Vector search
+I wrote SolrCore myself from 2023 through the 8.0.0 release in 2024. That code is at [a5b0439](https://github.com/jeff-yaeger/SolrCore/tree/a5b0439). It covers:
+
+- The connection and the generic repository.
+- QueryBuilder and its query parts, including nested document queries like ParentWhich and ChildOf.
+- Atomic updates: Set, Add, AddDistinct, Increment and Remove.
+- Default queries, field name translations with SolrFieldName, and the JSON serializer.
+- The optional check for duplicate ids.
+
+Starting with version 11, I've built SolrCore with Claude Code. I decided what went in, reviewed the changes, asked for the testing I wanted, and ran the releases. Claude wrote most of the code, tests and docs for:
+
+- **11.0:** the move to .NET 8 through 11, the AddSolrCore setup, CI against Solr 9 and 10 and SolrCloud, and the fixes in the changelog.
+- **11.1:** LINQ queries, cursor paging, facets, highlighting, grouping, vector search, and the tests that compare LINQ results with plain C#.
+
+Every commit Claude worked on ends with a `Co-Authored-By: Claude` line, so the history shows which work is which.
 
 ## Versions
 

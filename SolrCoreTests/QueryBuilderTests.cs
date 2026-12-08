@@ -1,12 +1,19 @@
 namespace SolrCoreTests
 {
     using SolrCore;
+    using SolrCore.Facets;
     using SolrCore.Models;
     using SolrCore.Query;
     using SolrCore.QueryBuilder;
 
     public class QueryBuilderTests
     {
+        private const string ExpectedTaggedParentWhich =
+            "?fq={!parent tag=parts which=\"*:* -_nest_path_:*\"}(+_nest_path_:\\/parts +name_s:Bell)&q=*:*&indent=false";
+
+        private const string ExpectedJsonFacetQuery =
+            "?q=*:*&indent=false&json.facet={\"names\":{\"type\":\"terms\",\"field\":\"name_s\",\"limit\":-1,\"refine\":true},\"active\":{\"type\":\"query\",\"q\":\"active_b:true\"}}";
+
         private Builder _builder = null!;
         private List<DefaultQuery> _defaultQueries = null!;
         private Dictionary<string, string> _translations = null!;
@@ -203,6 +210,34 @@ namespace SolrCoreTests
             var renderedAlone = nameIsBike.Render(new Builder(_translations));
 
             Assert.That(renderedAlone, Is.EqualTo("name_s:Bike"));
+        }
+
+        [Test]
+        public void Render_WithAJsonFacetOnPropertyNames_UsesTheSolrFieldNames()
+        {
+            _builder = new Builder(_translations);
+
+            var queryBuilder = new QueryBuilder(new JsonFacet(
+                new TermsFacet("names", "Name", TermsFacet.AllValues),
+                new QueryFacet("active", new ByField("Active", true))));
+
+            Assert.That(queryBuilder.Render(_builder), Is.EqualTo(ExpectedJsonFacetQuery));
+        }
+
+        [Test]
+        public void JsonFacet_WhenTwoFacetsHaveTheSameName_ThrowsArgumentException()
+        {
+            Assert.Throws<ArgumentException>(() => new JsonFacet(new TermsFacet("names", "Name"), new TermsFacet("names", "Type")));
+        }
+
+        [Test]
+        public void Render_WithATaggedParentWhich_PutsTheTagInsideItsBlock()
+        {
+            _builder = new Builder(_translations);
+
+            var queryBuilder = new QueryBuilder(new TaggedFQ("parts", new ParentWhich(plusNestPath: new PlusNestPath(new NestPath("parts"), new ByField("Name", "Bell")))));
+
+            Assert.That(queryBuilder.Render(_builder), Is.EqualTo(ExpectedTaggedParentWhich));
         }
     }
 }

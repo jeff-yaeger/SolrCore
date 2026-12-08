@@ -30,6 +30,15 @@ namespace SolrCoreIntegrationTests.Models
         [SolrFieldName("active_b")]
         public bool Active { get; set; }
 
+        [SolrFieldName("description_t")]
+        public string? Description { get; set; }
+
+        [SolrFieldName("embedding_v3")]
+        public float[]? Embedding { get; set; }
+
+        [SolrFieldName("tags_ss")]
+        public List<string>? Tags { get; set; }
+
         [SolrFieldName("parts")]
         public List<Part>? Parts { get; set; }
     }

@@ -1,11 +1,18 @@
 namespace SolrCoreTests
 {
     using System.Text.Json.Serialization;
+    using SolrCore.Facets;
     using SolrCore.Models;
     using SolrCore.Serializer;
 
     public class SolrSerializerTests
     {
+        private const string FacetResponse =
+            "{\"facets\":{\"count\":3,\"brand_s\":{\"buckets\":[{\"val\":\"Trek\",\"count\":2,\"color_s\":{\"buckets\":[{\"val\":\"Red\",\"count\":2}]}},{\"val\":5,\"count\":1}]},\"cheap\":{\"count\":1,\"brand_s\":{\"buckets\":[{\"val\":\"Trek\",\"count\":1}]}}}}";
+
+        private const string FacetsWrittenBack =
+            "{\"count\":3,\"brand_s\":{\"buckets\":[{\"val\":\"Trek\",\"count\":2,\"color_s\":{\"buckets\":[{\"val\":\"Red\",\"count\":2}]}},{\"val\":\"5\",\"count\":1}]},\"cheap\":{\"count\":1,\"brand_s\":{\"buckets\":[{\"val\":\"Trek\",\"count\":1}]}}}";
+
         private const string Serialized =
             "{\"type_i\":3,\"price_d\":2.1,\"id\":\"800eb4bc-b196-45f1-af36-78dcbb4cc388\",\"name_s\":\"name\",\"createdDate_dt\":\"2023-04-22T12:00:00Z\"}";
 
@@ -129,6 +136,49 @@ namespace SolrCoreTests
             var result = _serializer.Serialize(update);
 
             Assert.That(result, Is.EqualTo("{\"description_s\":{\"set\":null},\"id\":\"1\"}"));
+        }
+
+        [Test]
+        public void Serialize_WhenAResponseHasFacets_WritesThemBack()
+        {
+            var response = _serializer.Deserialize<SolrResponse<Item>>(FacetResponse);
+
+            Assert.That(_serializer.Serialize(response!.Facets), Is.EqualTo(FacetsWrittenBack));
+        }
+
+        [Test]
+        public void Deserialize_WhenAQueryFacetHasFacetsInside_ReadsThemWithGetFacets()
+        {
+            var response = _serializer.Deserialize<SolrResponse<Item>>(FacetResponse);
+
+            var cheap = response!.Facets.GetFacets("cheap");
+            Assert.Multiple(() =>
+            {
+                Assert.That(response.Facets.GetCount("cheap"), Is.EqualTo(1));
+                Assert.That(cheap.Count, Is.EqualTo(1));
+                Assert.That(cheap.GetBuckets("brand_s"), Is.EqualTo(new[] { new FacetBucket("Trek", 1) }));
+                Assert.That(response.Facets.GetFacets("missing").Count, Is.Zero);
+                Assert.That(response.Facets.GetBuckets("brand_s")[1].Facets.GetBuckets("color_s"), Is.Empty);
+            });
+        }
+
+        [Test]
+        public void Deserialize_WhenReadTwice_GivesEqualFacetsThatPrintReadably()
+        {
+            var first = _serializer.Deserialize<SolrResponse<Item>>(FacetResponse)!.Facets;
+            var second = _serializer.Deserialize<SolrResponse<Item>>(FacetResponse)!.Facets;
+
+            var trek = first.GetBuckets("brand_s")[0];
+            Assert.Multiple(() =>
+            {
+                Assert.That(first, Is.EqualTo(second));
+                Assert.That(first.GetHashCode(), Is.EqualTo(second.GetHashCode()));
+                Assert.That(trek, Is.EqualTo(second.GetBuckets("brand_s")[0]));
+                Assert.That(trek, Is.Not.EqualTo(new FacetBucket("Trek", 2)));
+                Assert.That(first.GetBuckets("brand_s")[1], Is.EqualTo(new FacetBucket("5", 1)));
+                Assert.That(first, Is.Not.EqualTo(first.GetFacets("cheap")));
+                Assert.That(trek.ToString(), Is.EqualTo("FacetBucket { Value = Trek, Count = 2, Facets = { Count = 2, Facets = [color_s] } }"));
+            });
         }
     }
 
