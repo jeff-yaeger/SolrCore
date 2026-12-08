@@ -127,6 +127,8 @@ Other things to know:
 - `==` on a text field matches words, not the exact value. Solr splits text fields like `_t` and `_txt` into words, so `item.Name == "Red Bike"` finds documents containing both words. On string fields like `_s`, `==` is an exact match.
 - Enums are compared as numbers, the way SolrCore saves them.
 - A query object can be reused. Where, OrderBy and the rest return a new query and leave the original alone.
+- OrderBy puts missing values where C# puts null: first with OrderBy, last with OrderByDescending. On its own, Solr sorts a missing number as 0 and a missing string last. To do this, SolrCore sorts on `exists(field)` first for properties that can be null, like `double?` and `string`. Properties that can't be null, like `int` and `DateTime`, sort on the value alone.
+- Patterns Solr can't run, like `item.Name.Contains("ik")`, `item.Tags.Count > 1` or comparing two fields, throw a NotSupportedException when you call Where, before anything is sent.
 - To include soft-deleted documents, add `.IgnoreDefaultQueries()`.
 - Contains handles long lists. In testing against Solr 9, 100,000 values worked on both standalone Solr and SolrCloud.
 
@@ -216,6 +218,8 @@ foreach (var brand in response.GetBuckets(item => item.Brand))
 
 - Every facet type takes subFacets, and they can go more than one level deep.
 - A bucket without nested facets has empty Facets.
+- A FacetByQuery with subFacets has its results in `response.Facets.GetFacets("onSale")`. GetCount still returns its count.
+- Two buckets are equal when they have the same value, count and nested facets.
 - With QueryBuilder, set SubFacets: `new TermsFacet("brands", nameof(Item.Brand)) { SubFacets = new[] { new RangeFacet(...) } }`.
 
 #### Keeping the other choices visible

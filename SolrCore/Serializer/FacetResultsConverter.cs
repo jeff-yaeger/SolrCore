@@ -31,7 +31,7 @@ namespace SolrCore.Serializer
         {
             var count = 0L;
             var buckets = new Dictionary<string, IReadOnlyList<FacetBucket>>();
-            var counts = new Dictionary<string, long>();
+            var queryFacets = new Dictionary<string, FacetResults>();
             foreach (var property in results.EnumerateObject())
             {
                 if (property.NameEquals(CountProperty))
@@ -42,13 +42,13 @@ namespace SolrCore.Serializer
                 {
                     buckets[property.Name] = bucketArray.EnumerateArray().Select(ReadBucket).ToArray();
                 }
-                else if (property.Value.ValueKind == JsonValueKind.Object && property.Value.TryGetProperty(CountProperty, out var queryCount))
+                else if (property.Value.ValueKind == JsonValueKind.Object && property.Value.TryGetProperty(CountProperty, out _))
                 {
-                    counts[property.Name] = queryCount.GetInt64();
+                    queryFacets[property.Name] = ReadResults(property.Value);
                 }
             }
 
-            return new FacetResults(count, buckets, counts);
+            return new FacetResults(count, buckets, queryFacets);
         }
 
         // A bucket holds its value and count, plus the results of any facets nested inside it.
@@ -82,10 +82,11 @@ namespace SolrCore.Serializer
                 writer.WriteEndObject();
             }
 
-            foreach (var (name, count) in results.Counts)
+            foreach (var (name, queryFacet) in results.QueryFacets)
             {
                 writer.WriteStartObject(name);
-                writer.WriteNumber(CountProperty, count);
+                writer.WriteNumber(CountProperty, queryFacet.Count);
+                WriteFacets(writer, queryFacet);
                 writer.WriteEndObject();
             }
         }

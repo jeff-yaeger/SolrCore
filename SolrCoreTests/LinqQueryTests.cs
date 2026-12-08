@@ -1,5 +1,6 @@
 namespace SolrCoreTests
 {
+    using System.Linq.Expressions;
     using Fakes;
     using Microsoft.Extensions.DependencyInjection;
     using Models;
@@ -189,6 +190,34 @@ namespace SolrCoreTests
             });
         }
 
+        [TestCaseSource(nameof(UnsupportedPredicates))]
+        public void Where_WithAPatternSolrCantDo_ThrowsNotSupportedExceptionRightAway(Expression<Func<CatalogItem, bool>> predicate)
+        {
+            Assert.Throws<NotSupportedException>(() => _items.Where(predicate));
+        }
+
+        private static IEnumerable<TestCaseData> UnsupportedPredicates()
+        {
+            yield return Unsupported(item => (item.Price > 5) == true, "a comparison compared with true");
+            yield return Unsupported(item => string.IsNullOrEmpty(item.Name), "IsNullOrEmpty");
+            yield return Unsupported(item => item.Price > item.Quantity, "two fields compared");
+            yield return Unsupported(item => item.Name == item.Description, "two text fields compared");
+            yield return Unsupported(item => item.Name!.EndsWith("e"), "EndsWith");
+            yield return Unsupported(item => item.Name!.ToLower() == "bike", "a method on a field");
+            yield return Unsupported(item => item.Tags!.Count > 1, "the size of a list");
+            yield return Unsupported(item => item.Price!.Value + 1 > 5, "arithmetic on a field");
+            yield return Unsupported(item => item.Created.Year == 2026, "part of a date");
+            yield return Unsupported(item => item.Parts!.Count() > 1, "counting nested documents");
+            yield return Unsupported(item => item.Parts!.First().Price > 1, "the first nested document");
+            yield return Unsupported(item => (item.Active ? item.Price : item.Quantity) > 1, "a conditional");
+            yield return Unsupported(item => item.Parts!.Any(part => part.Name!.Contains("x")), "Contains inside Any");
+        }
+
+        private static TestCaseData Unsupported(Expression<Func<CatalogItem, bool>> predicate, string name)
+        {
+            return new TestCaseData(predicate).SetArgDisplayNames(name);
+        }
+
         [Test]
         public void Where_WhenCalledTwiceAndWithASolrCoreQuery_SendsEachAsItsOwnFilter()
         {
@@ -216,7 +245,19 @@ namespace SolrCoreTests
                 .OrderBy(item => item.Price)
                 .ThenByDescending(item => item.Name);
 
-            Assert.That(Render(query), Is.EqualTo("?q=*:*&indent=false&sort=price_d asc,name_s desc"));
+            Assert.That(Render(query), Is.EqualTo("?q=*:*&indent=false&sort=exists(price_d) asc,price_d asc,exists(name_s) desc,name_s desc"));
+        }
+
+        [Test]
+        public void OrderBy_WhenTheFieldIsNeverNull_SortsOnTheValueAlone()
+        {
+            var query = _items
+                .OrderBy(item => item.Created)
+                .ThenByDescending(item => item.Active)
+                .ThenBy(item => item.Quantity!.Value)
+                .ThenBy(item => item.Id);
+
+            Assert.That(Render(query), Is.EqualTo("?q=*:*&indent=false&sort=created_dt asc,active_b desc,exists(quantity_i) asc,quantity_i asc,id asc"));
         }
 
         [Test]
@@ -253,7 +294,7 @@ namespace SolrCoreTests
             Assert.Multiple(() =>
             {
                 Assert.That(Render(bikes), Is.EqualTo("?fq=name_s:Bike&q=*:*&indent=false"));
-                Assert.That(Render(cheapBikes), Is.EqualTo("?fq=name_s:Bike&fq=price_d:[* TO \"5\"}&q=*:*&rows=5&indent=false&sort=price_d asc"));
+                Assert.That(Render(cheapBikes), Is.EqualTo("?fq=name_s:Bike&fq=price_d:[* TO \"5\"}&q=*:*&rows=5&indent=false&sort=exists(price_d) asc,price_d asc"));
             });
         }
 
@@ -341,7 +382,7 @@ namespace SolrCoreTests
             {
                 Assert.That(ids, Is.EqualTo(new[] { "1", "2", "3", "4", "5" }));
                 Assert.That(_handler.Requests.Select(ReadCursorMark), Is.EqualTo(new[] { "*", "A1", "A2" }));
-                Assert.That(ReadParameters(_handler.Requests[0]), Does.Contain("&sort=price_d asc,id asc&").And.Contain("&rows=2&").And.Contain("fq=active_b:true"));
+                Assert.That(ReadParameters(_handler.Requests[0]), Does.Contain("&sort=exists(price_d) asc,price_d asc,id asc&").And.Contain("&rows=2&").And.Contain("fq=active_b:true"));
             });
         }
 
@@ -565,7 +606,7 @@ namespace SolrCoreTests
         {
             var query = _items.OrderBy(item => item.Price).GroupBy(item => item.Name, perGroup: 3).Take(5);
 
-            Assert.That(query.ToQueryBuilder().Render(new Builder()), Is.EqualTo("?q=*:*&rows=5&indent=false&sort=price_d asc&group=true&group.field=name_s&group.limit=3&group.ngroups=true"));
+            Assert.That(query.ToQueryBuilder().Render(new Builder()), Is.EqualTo("?q=*:*&rows=5&indent=false&sort=exists(price_d) asc,price_d asc&group=true&group.field=name_s&group.limit=3&group.ngroups=true"));
         }
 
         [Test]

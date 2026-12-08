@@ -31,6 +31,17 @@ namespace SolrCore.Linq
             return GetMember(fieldSelector).Name;
         }
 
+        public static bool CanBeNull(LambdaExpression fieldSelector)
+        {
+            var type = GetMember(fieldSelector) switch
+            {
+                PropertyInfo property => property.PropertyType,
+                FieldInfo field => field.FieldType,
+                _ => fieldSelector.ReturnType
+            };
+            return !type.IsValueType || IsNullable(type);
+        }
+
         public static bool IsSingleValue(Type type)
         {
             var valueType = Nullable.GetUnderlyingType(type) ?? type;

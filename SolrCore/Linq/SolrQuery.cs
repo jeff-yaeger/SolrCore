@@ -86,25 +86,25 @@ namespace SolrCore.Linq
         public SolrQuery<TKey, TEntity> OrderBy<TValue>(Expression<Func<TEntity, TValue>> field)
         {
             ArgumentNullException.ThrowIfNull(field);
-            return Copy(sortFields: [new SortField(FieldPath.GetFieldName(field), SortDirection.Asc)]);
+            return Copy(sortFields: [CreateSortField(field, SortDirection.Asc)]);
         }
 
         public SolrQuery<TKey, TEntity> OrderByDescending<TValue>(Expression<Func<TEntity, TValue>> field)
         {
             ArgumentNullException.ThrowIfNull(field);
-            return Copy(sortFields: [new SortField(FieldPath.GetFieldName(field), SortDirection.Desc)]);
+            return Copy(sortFields: [CreateSortField(field, SortDirection.Desc)]);
         }
 
         public SolrQuery<TKey, TEntity> ThenBy<TValue>(Expression<Func<TEntity, TValue>> field)
         {
             ArgumentNullException.ThrowIfNull(field);
-            return Copy(sortFields: [.. _sortFields, new SortField(FieldPath.GetFieldName(field), SortDirection.Asc)]);
+            return Copy(sortFields: [.. _sortFields, CreateSortField(field, SortDirection.Asc)]);
         }
 
         public SolrQuery<TKey, TEntity> ThenByDescending<TValue>(Expression<Func<TEntity, TValue>> field)
         {
             ArgumentNullException.ThrowIfNull(field);
-            return Copy(sortFields: [.. _sortFields, new SortField(FieldPath.GetFieldName(field), SortDirection.Desc)]);
+            return Copy(sortFields: [.. _sortFields, CreateSortField(field, SortDirection.Desc)]);
         }
 
         public SolrQuery<TKey, TEntity> Skip(int count)
@@ -296,6 +296,12 @@ namespace SolrCore.Linq
         }
 
         // A cursor resumes after the sort values of the last document, so the sort has to end on the unique id or documents with equal values would be skipped or repeated.
+        private static SortField CreateSortField(LambdaExpression field, SortDirection direction)
+        {
+            var fieldName = FieldPath.GetFieldName(field);
+            return new SortField(fieldName, direction, CanBeMissing: fieldName != IdField && FieldPath.CanBeNull(field));
+        }
+
         private SortField[] GetCursorSortFields()
         {
             if (_sortFields.Any(field => field.FieldName == IdField))

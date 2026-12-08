@@ -65,6 +65,32 @@ namespace SolrCoreIntegrationTests
             Assert.That(exception?.Message, Does.Contain("dimension"));
         }
 
+        [Test]
+        public async Task SearchNearest_InEdgeCases_ReturnsTheNearestFirstWithTheirScores()
+        {
+            var scored = await Tagged().SearchNearest(product => product.Embedding, RedVector, topK: 2).ToScoredListAsync();
+            var moreThanThere = await Tagged().SearchNearest(product => product.Embedding, RedVector, topK: 100).Take(100).ToListAsync();
+            var noMatch = await Tagged().Where(product => product.Name == "No such product").SearchNearest(product => product.Embedding, RedVector).ToListAsync();
+            var names = await Tagged().SearchNearest(product => product.Embedding, RedVector, topK: 2).Select(product => product.Name).ToListAsync();
+            var paged = new List<string?>();
+            await foreach (var product in Tagged().SearchNearest(product => product.Embedding, RedVector, topK: 2).AsAsyncEnumerable(pageSize: 1))
+            {
+                paged.Add(product.Name);
+            }
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(scored.Select(result => result.Document.Name).Take(2), Is.EqualTo(new[] { "Red", "Reddish" }));
+                Assert.That(scored.Select(result => result.Score), Is.Ordered.Descending);
+                Assert.That(scored[0].Score, Is.EqualTo(1).Within(0.0001));
+                Assert.That(moreThanThere.Select(product => product.Name), Is.EquivalentTo(new[] { "Red", "Reddish", "Blue", "Green" }));
+                Assert.That(noMatch, Is.Empty);
+                Assert.That(names.Take(2), Is.EqualTo(new[] { "Red", "Reddish" }));
+                Assert.That(paged.Take(2), Is.EqualTo(new[] { "Red", "Reddish" }));
+                Assert.That(paged, Is.Unique);
+            });
+        }
+
         private SolrQuery<string, Product> Tagged()
         {
             return SolrServer.Products.Where(product => product.Tag == _tag);

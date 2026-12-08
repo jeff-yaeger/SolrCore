@@ -15,8 +15,19 @@ namespace SolrCore.Linq
 
         public override string Render(Builder builder)
         {
-            var clauses = _fields.Select(field => $"{field.FieldName} {(field.Direction == SortDirection.Desc ? "desc" : "asc")}");
-            return $"sort={string.Join(",", clauses)}";
+            return $"sort={string.Join(",", _fields.SelectMany(Clauses))}";
+        }
+
+        // Solr sorts a missing number as 0 and a missing string last, but C# puts null first, so sort on whether the field exists before its value.
+        private static IEnumerable<string> Clauses(SortField field)
+        {
+            var direction = field.Direction == SortDirection.Desc ? "desc" : "asc";
+            if (field.CanBeMissing)
+            {
+                yield return $"exists({field.FieldName}) {direction}";
+            }
+
+            yield return $"{field.FieldName} {direction}";
         }
     }
 }
