@@ -8,3 +8,32 @@ services:
       - bash
       - -c
       - precreate-core test && precreate-core other_test && precreate-core solrcore_tests && precreate-core solrcore_tests_archive && exec solr-foreground --user-managed
+
+  solrcloud:
+    image: solr:${SOLR_VERSION:-9}
+    container_name: solrcore-solrcloud
+    profiles: [cloud]
+    ports:
+      - "8984:8983"
+    command:
+      - bash
+      - -c
+      - |
+        solr start -c
+        for collection in solrcore_tests_archive test other_test solrcore_tests; do
+          solr create -c $$collection --shards 2
+        done
+        exec tail -F /var/solr/logs/solr.log
+
+  solr-auth:
+    image: solr:${SOLR_VERSION:-9}
+    container_name: solrcore-solr-auth
+    profiles: [auth]
+    ports:
+      - "8985:8983"
+    volumes:
+      - ./docker/security.json:/opt/solrcore/security.json:ro
+    command:
+      - bash
+      - -c
+      - precreate-core solrcore_tests && cp /opt/solrcore/security.json /var/solr/data/security.json && exec solr-foreground --user-managed
