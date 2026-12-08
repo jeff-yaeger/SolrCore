@@ -11,15 +11,17 @@ namespace SolrCore.Linq
     internal sealed class PredicateTranslator
     {
         private readonly ParameterExpression _entity;
+        private readonly ParameterExpression? _parent;
 
-        private PredicateTranslator(ParameterExpression entity)
+        private PredicateTranslator(ParameterExpression entity, ParameterExpression? parent)
         {
             _entity = entity;
+            _parent = parent;
         }
 
         public static Query Translate(LambdaExpression predicate)
         {
-            return new PredicateTranslator(predicate.Parameters[0]).Translate(predicate.Body);
+            return new PredicateTranslator(predicate.Parameters[0], parent: null).Translate(predicate.Body);
         }
 
         private static Query MatchNothing()
@@ -147,6 +149,11 @@ namespace SolrCore.Linq
 
         private Query TranslateComparison(BinaryExpression comparison)
         {
+            if (TryTranslateChildNullCheck(comparison, out var childCheck))
+            {
+                return childCheck;
+            }
+
             if (FieldPath.TryGetFieldName(comparison.Left, _entity, out var fieldName) && !References(comparison.Right))
             {
                 return TranslateComparison(fieldName, comparison.NodeType, ExpressionValues.Evaluate(comparison.Right), comparison);
@@ -158,6 +165,31 @@ namespace SolrCore.Linq
             }
 
             throw Unsupported(comparison);
+        }
+
+        // Nested documents aren't a field Solr can search, so a null check on them asks whether the document has any children there.
+        private bool TryTranslateChildNullCheck(BinaryExpression comparison, out Query childCheck)
+        {
+            childCheck = MatchNothing();
+            var field = References(comparison.Left) ? comparison.Left : comparison.Right;
+            var other = field == comparison.Left ? comparison.Right : comparison.Left;
+            if (comparison.NodeType is not (ExpressionType.Equal or ExpressionType.NotEqual)
+                || FieldPath.IsValueOrValues(field.Type)
+                || References(other)
+                || ExpressionValues.Evaluate(other) != null
+                || !FieldPath.TryGetFieldName(field, _entity, out var childFieldName))
+            {
+                return false;
+            }
+
+            if (_parent != null)
+            {
+                throw Unsupported(comparison);
+            }
+
+            var hasChildren = new ChildMatchQuery(childFieldName, childFilter: null);
+            childCheck = comparison.NodeType == ExpressionType.NotEqual ? hasChildren : new NegatedQuery(hasChildren);
+            return true;
         }
 
         private Query TranslateMethodCall(MethodCallExpression call)
@@ -172,7 +204,40 @@ namespace SolrCore.Linq
                 return TranslateContains(collection, item, call);
             }
 
+            if (call.Method.DeclaringType == typeof(Enumerable) && call.Method.Name is nameof(Enumerable.Any) or nameof(Enumerable.All))
+            {
+                return TranslateChildMatch(call);
+            }
+
             throw Unsupported(call);
+        }
+
+        private Query TranslateChildMatch(MethodCallExpression call)
+        {
+            var childType = call.Method.GetGenericArguments()[0];
+            if (_parent != null || FieldPath.IsSingleValue(childType) || !FieldPath.TryGetFieldName(call.Arguments[0], _entity, out var childFieldName))
+            {
+                throw Unsupported(call);
+            }
+
+            if (call.Arguments.Count == 1)
+            {
+                return new ChildMatchQuery(childFieldName, childFilter: null);
+            }
+
+            if (call.Arguments[1] is not LambdaExpression childPredicate || ExpressionValues.References(childPredicate.Body, _entity))
+            {
+                throw Unsupported(call);
+            }
+
+            var childFilter = new PredicateTranslator(childPredicate.Parameters[0], _entity).Translate(childPredicate.Body);
+            if (call.Method.Name == nameof(Enumerable.Any))
+            {
+                return new ChildMatchQuery(childFieldName, childFilter);
+            }
+
+            // All is true when no child fails the condition, which also covers documents without children, the same as in C#.
+            return new NegatedQuery(new ChildMatchQuery(childFieldName, new NegatedQuery(childFilter)));
         }
 
         private Query TranslateStringMethod(MethodCallExpression call)

@@ -45,6 +45,12 @@ namespace SolrCore.Linq
             return repository.Query().SearchNearest(field, vector, topK);
         }
 
+        public static SolrSelectQuery<TKey, TEntity, TResult> Select<TKey, TEntity, TResult>(this ISolrRepository<TKey, TEntity> repository, Expression<Func<TEntity, TResult>> selector)
+            where TEntity : class where TKey : IEquatable<TKey>
+        {
+            return repository.Query().Select(selector);
+        }
+
         public static SolrQuery<TKey, TEntity> OrderBy<TKey, TEntity, TValue>(this ISolrRepository<TKey, TEntity> repository, Expression<Func<TEntity, TValue>> field)
             where TEntity : class where TKey : IEquatable<TKey>
         {

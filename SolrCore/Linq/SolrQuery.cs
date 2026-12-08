@@ -16,7 +16,8 @@ namespace SolrCore.Linq
 
     public sealed class SolrQuery<TKey, TEntity> where TEntity : class where TKey : IEquatable<TKey>
     {
-        private const int DefaultPageSize = 1000;
+        internal const int DefaultPageSize = 1000;
+        private const string AllFields = "*";
         private const string IdField = "id";
         private const string ScoreField = "score";
 
@@ -242,13 +243,31 @@ namespace SolrCore.Linq
 
         public IAsyncEnumerable<TEntity> AsAsyncEnumerable(int pageSize = DefaultPageSize, CancellationToken cancellationToken = default)
         {
+            return AsAsyncEnumerable(pageSize, Array.Empty<IQuery>(), cancellationToken);
+        }
+
+        public SolrSelectQuery<TKey, TEntity, TResult> Select<TResult>(Expression<Func<TEntity, TResult>> selector)
+        {
+            ArgumentNullException.ThrowIfNull(selector);
+            return new SolrSelectQuery<TKey, TEntity, TResult>(this, selector.Compile(), SelectedFields.Find(selector));
+        }
+
+        public async Task<List<ScoredDocument<TEntity>>> ToScoredListAsync(CancellationToken cancellationToken = default)
+        {
+            var query = ToQueryBuilder(new FL(new Fields(AllFields, ScoreField)));
+            var response = await _repository.GetAsync<ScoredDocument<TEntity>>(query, _ignoreDefaultQueries, cancellationToken).ConfigureAwait(false);
+            return response.Response.Docs;
+        }
+
+        internal IAsyncEnumerable<TEntity> AsAsyncEnumerable(int pageSize, IQuery[] extraParameters, CancellationToken cancellationToken)
+        {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pageSize);
             if (_start > 0)
             {
                 throw new InvalidOperationException("Skip can't be used with AsAsyncEnumerable, because Solr's cursor paging always starts at the first result. Narrow the results with Where instead.");
             }
 
-            return ReadAllPagesAsync(pageSize, cancellationToken);
+            return ReadAllPagesAsync(pageSize, extraParameters, cancellationToken);
         }
 
         internal async Task<SolrResponse<TEntity>> GetAsync(QueryBuilder query, CancellationToken cancellationToken)
@@ -256,7 +275,7 @@ namespace SolrCore.Linq
             return await _repository.GetAsync(query, _ignoreDefaultQueries, cancellationToken).ConfigureAwait(false);
         }
 
-        private async IAsyncEnumerable<TEntity> ReadAllPagesAsync(int pageSize, [EnumeratorCancellation] CancellationToken cancellationToken)
+        private async IAsyncEnumerable<TEntity> ReadAllPagesAsync(int pageSize, IQuery[] extraParameters, [EnumeratorCancellation] CancellationToken cancellationToken)
         {
             var sort = new SortFields(GetCursorSortFields());
             var remaining = _rows ?? int.MaxValue;
@@ -268,6 +287,7 @@ namespace SolrCore.Linq
                 parameters.Add(sort);
                 parameters.Add(new Rows(rows));
                 parameters.Add(new CursorMark(cursorMark));
+                parameters.AddRange(extraParameters);
 
                 var response = await _repository.GetAsync(new QueryBuilder(parameters.ToArray()), _ignoreDefaultQueries, cancellationToken).ConfigureAwait(false);
                 foreach (var document in response.Response.Docs)

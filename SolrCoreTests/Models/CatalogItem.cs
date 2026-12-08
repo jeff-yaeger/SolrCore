@@ -29,5 +29,8 @@ namespace SolrCoreTests.Models
         public List<string>? Tags { get; set; }
 
         public string? Description { get; set; }
+
+        [SolrFieldName("parts")]
+        public List<CatalogPart>? Parts { get; set; }
     }
 }

@@ -61,6 +61,9 @@ namespace SolrCorePackageTests
             var groups = await items.Where(item => item.Name == name).GroupBy(item => item.Price).ToListAsync();
             Expect(groups.Single().DocList.NumFound == 1, "grouping to put the added item in one group");
 
+            var selectedPrice = await items.Where(item => item.Name == name).Select(item => item.Price).FirstOrDefaultAsync();
+            Expect(selectedPrice == 12.5, "Select to return the price");
+
             var readWithCursor = 0;
             await foreach (var item in items.Where(item => item.Name == name).AsAsyncEnumerable())
             {

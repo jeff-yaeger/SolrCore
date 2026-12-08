@@ -17,6 +17,8 @@ namespace SolrCoreIntegrationTests
 
         private readonly string _catalogTag = Guid.NewGuid().ToString("N");
         private List<Product> _catalog = new();
+        private List<Product> _productsWithParts = new();
+        private string? _productsWithPartsTag;
 
         [OneTimeSetUp]
         public async Task AddCatalogAsync()
@@ -429,6 +431,90 @@ namespace SolrCoreIntegrationTests
             var count = await Catalog().GroupBy(product => product.Price).CountAsync();
 
             Assert.That(count, SolrServer.IsSolrCloud ? Is.InRange(expected, _catalog.Count) : Is.EqualTo(expected));
+        }
+
+        [TestCaseSource(nameof(ChildPredicates))]
+        public async Task Where_WithAnyOrAllOnParts_ReturnsWhatTheSameCSharpReturns(Expression<Func<Product, bool>> predicate)
+        {
+            var tag = await AddProductsWithPartsAsync();
+            var expected = _productsWithParts.Where(predicate.Compile()).Select(product => product.Name).ToList();
+
+            var products = await SolrServer.Products.Where(product => product.Tag == tag).Where(predicate).Take(100).ToListAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(expected, Is.Not.Empty.And.Count.LessThan(_productsWithParts.Count), "Each case should match some products but not all, or it proves nothing.");
+                Assert.That(products.Select(product => product.Name), Is.EquivalentTo(expected));
+            });
+        }
+
+        private static IEnumerable<TestCaseData> ChildPredicates()
+        {
+            yield return Case(product => product.Parts != null && product.Parts.Any(part => part.Price > 100), "any part over 100");
+            yield return Case(product => product.Parts != null && product.Parts.Any(), "any part at all");
+            yield return Case(product => product.Parts == null || !product.Parts.Any(part => part.Price > 100), "no part over 100");
+            yield return Case(product => product.Parts == null || product.Parts.All(part => part.Price < 100), "every part under 100");
+            yield return Case(product => product.Quantity > 1 && product.Parts != null && product.Parts.Any(part => part.Name == "O'Brien bell"), "next to another condition, with a quote");
+            yield return Case(product => product.Name == "Plain" || (product.Parts != null && product.Parts.Any(part => part.Name!.StartsWith("Fr"))), "inside an or");
+        }
+
+        [Test]
+        public async Task Select_WithSomeFields_ReturnsTheSameAsSelectingInCSharp()
+        {
+            var expected = _catalog.Where(product => product.Price > 20).Select(product => new { product.Name, Double = product.Price * 2 }).ToList();
+
+            var selected = await Catalog().Where(product => product.Price > 20).Select(product => new { product.Name, Double = product.Price * 2 }).ToListAsync();
+
+            Assert.That(selected, Is.EquivalentTo(expected));
+        }
+
+        [Test]
+        public async Task Select_WithSomeFields_LeavesTheOtherFieldsOut()
+        {
+            var selected = await Catalog().Where(product => product.Name == "Bike").Select(product => product).ToListAsync();
+            var narrowed = await Catalog().Where(product => product.Name == "Bike").Select(product => new Product { Name = product.Name, Tags = product.Tags }).ToListAsync();
+            var fromSolr = await SolrServer.Products.GetAsync(Catalog().Where(product => product.Name == "Bike").Select(product => product.Name).ToQueryBuilder());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(selected.Single().Price, Is.EqualTo(100));
+                Assert.That(narrowed.Single().Tags, Is.EqualTo(new[] { "red", "sport" }));
+                Assert.That(fromSolr.Response.Docs.Single().Name, Is.EqualTo("Bike"));
+                Assert.That(fromSolr.Response.Docs.Single().Price, Is.Null);
+            });
+        }
+
+        [Test]
+        public async Task ToScoredListAsync_WhenSearching_ReturnsTheBestMatchFirstWithItsScore()
+        {
+            var results = await SolrServer.Products.Search(product => product.Tag == _catalogTag && (product.Name == "Bike" || product.Tags!.Contains("red"))).ToScoredListAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(results.First().Document.Name, Is.EqualTo("Bike"));
+                Assert.That(results.Select(result => result.Score), Is.Ordered.Descending);
+                Assert.That(results.Select(result => result.Score), Is.All.GreaterThan(0));
+            });
+        }
+
+        private async Task<string> AddProductsWithPartsAsync()
+        {
+            if (_productsWithPartsTag != null)
+            {
+                return _productsWithPartsTag;
+            }
+
+            var tag = Guid.NewGuid().ToString("N");
+            _productsWithParts = new List<Product>
+            {
+                new Product { Tag = tag, Name = "Expensive", Quantity = 2, Parts = new List<Part> { new Part { Name = "Frame", Price = 500 }, new Part { Name = "O'Brien bell", Price = 5 } } },
+                new Product { Tag = tag, Name = "Cheap", Quantity = 2, Parts = new List<Part> { new Part { Name = "Seat", Price = 50 } } },
+                new Product { Tag = tag, Name = "Single", Quantity = 1, Parts = new List<Part> { new Part { Name = "O'Brien bell", Price = 5 } } },
+                new Product { Tag = tag, Name = "Plain", Quantity = 2 }
+            };
+            await SolrServer.Products.AddRangeAsync(_productsWithParts, SolrCommit.Hard);
+            _productsWithPartsTag = tag;
+            return tag;
         }
 
         private SolrQuery<string, Product> Catalog()

@@ -1,6 +1,8 @@
 namespace SolrCore.Linq
 {
     using System;
+    using System.Collections.Generic;
+    using System.Linq;
     using System.Diagnostics.CodeAnalysis;
     using System.Linq.Expressions;
     using System.Reflection;
@@ -36,6 +38,31 @@ namespace SolrCore.Linq
             throw new ArgumentException($"Pick a property of the document, like p => p.Price. SolrCore can't use {fieldSelector} as a field.", nameof(fieldSelector));
         }
 
+        public static bool IsSingleValue(Type type)
+        {
+            var valueType = Nullable.GetUnderlyingType(type) ?? type;
+            return valueType.IsPrimitive
+                || valueType.IsEnum
+                || valueType == typeof(string)
+                || valueType == typeof(decimal)
+                || valueType == typeof(DateTime)
+                || valueType == typeof(DateTimeOffset)
+                || valueType == typeof(Guid);
+        }
+
+        public static bool IsValueOrValues(Type type)
+        {
+            if (IsSingleValue(type))
+            {
+                return true;
+            }
+
+            var elementType = type.IsArray
+                ? type.GetElementType()
+                : type.GetInterfaces().Append(type).FirstOrDefault(candidate => candidate.IsGenericType && candidate.GetGenericTypeDefinition() == typeof(IEnumerable<>))?.GetGenericArguments()[0];
+            return elementType != null && IsSingleValue(elementType);
+        }
+
         public static bool IsNullable(Type type)
         {
             return Nullable.GetUnderlyingType(type) != null;
@@ -52,7 +79,7 @@ namespace SolrCore.Linq
             return unwrapped;
         }
 
-        private static string GetFieldName(MemberInfo member)
+        public static string GetFieldName(MemberInfo member)
         {
             return member.GetCustomAttribute<SolrFieldNameAttribute>(inherit: true)?.Name ?? member.Name;
         }

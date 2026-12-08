@@ -102,6 +102,7 @@ What you can write in a lambda:
 - One of several values: `names.Contains(item.Name)`, where names is a list or array in your code.
 - A field with more than one value: `item.Tags.Contains("red")`.
 - A prefix: `item.Name.StartsWith("Bi")`.
+- Nested documents: `item.Parts.Any(part => part.Price > 100)`, `item.Parts.All(...)` and `item.Parts.Any()`. See [Nested documents](#nested-documents).
 - Variables, properties and method calls from your own code. SolrCore works out their values before sending the query.
 
 Anything else, like `item.Name.Contains("ik")` or `item.Name.Length`, throws a NotSupportedException when you build the query, not when it runs. Write that part with QueryBuilder instead.
@@ -118,6 +119,8 @@ Running the query:
 - **FirstOrDefaultAsync** asks Solr for one row.
 - **CountAsync** and **AnyAsync** ask for no rows and read NumFound.
 - **AsAsyncEnumerable** reads every match, a page at a time. See [Going through every result](#going-through-every-result).
+- **ToScoredListAsync** returns each document with its score, which is how well it matched the search. Higher is better. With SearchNearest, it's how close the vector is.
+- **Select** shapes the results, like `.Select(item => new { item.Name, item.Price })`. SolrCore asks Solr only for the fields the lambda reads, then runs the lambda on each document. If the lambda needs the whole document, like passing it to a method, Solr returns every field. Select works with Skip, Take, ToListAsync, FirstOrDefaultAsync and AsAsyncEnumerable.
 
 Other things to know:
 
@@ -472,7 +475,19 @@ A property that holds another document, or a list of them, is saved as nested do
 public List<Part>? Parts { get; set; }
 ```
 
-**Finding parents by their children.** ParentWhich finds items with a part that costs 100 or more:
+**Finding parents by their children.** With LINQ, use Any or All on the list:
+
+```csharp
+var withExpensiveParts = await _items.Where(item => item.Active && item.Parts.Any(part => part.Price >= 100)).ToListAsync();
+var allPartsCheap = await _items.Where(item => item.Parts.All(part => part.Price < 20)).ToListAsync();
+```
+
+- Any and All work next to other conditions, inside `||` and behind `!`.
+- `item.Parts != null` means the item has at least one part, and `item.Parts == null` means it has none. Solr doesn't keep empty lists, so an item saved with an empty list has no parts.
+- All is true for items without parts, the same as in C#.
+- One level only. Any inside Any, or a part condition that reads the item, like `part.Price > item.Price`, throws a NotSupportedException.
+
+With QueryBuilder, ParentWhich finds items with a part that costs 100 or more:
 
 ```csharp
 var parentsWithExpensiveParts = new QueryBuilder(

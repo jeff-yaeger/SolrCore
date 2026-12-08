@@ -34,6 +34,24 @@ namespace SolrCoreTests
         private const string GroupResponse =
             "{\"grouped\":{\"name_s\":{\"matches\":4,\"ngroups\":3,\"groups\":[{\"groupValue\":\"Bike\",\"doclist\":{\"numFound\":2,\"start\":0,\"docs\":[{\"id\":\"1\"}]}},{\"groupValue\":5.0,\"doclist\":{\"numFound\":1,\"start\":0,\"docs\":[{\"id\":\"2\"}]}},{\"groupValue\":null,\"doclist\":{\"numFound\":1,\"start\":0,\"docs\":[{\"id\":\"3\"}]}}]}}}";
 
+        private const string ExpectedAnyFilter =
+            @"?fq=(active_b:true AND {!parent which=""*:* -_nest_path_:*"" v='(+_nest_path_:\\/parts +price_d:{""100"" TO *])'})&q=*:*&indent=false";
+
+        private const string ExpectedQuotedAnyFilter =
+            @"?fq={!parent which=""*:* -_nest_path_:*"" v='(+_nest_path_:\\/parts +name_s:O\'Brien)'}&q=*:*&indent=false";
+
+        private const string ExpectedAllFilter =
+            @"?fq=(*:* -({!parent which=""*:* -_nest_path_:*"" v='(+_nest_path_:\\/parts +(*:* -(price_d:[* TO ""10""})))'}))&q=*:*&indent=false";
+
+        private const string ExpectedPlainAnyFilter =
+            @"?fq={!parent which=""*:* -_nest_path_:*"" v='(+_nest_path_:\\/parts)'}&q=*:*&indent=false";
+
+        private const string ExpectedNoChildrenFilter =
+            @"?fq=(*:* -({!parent which=""*:* -_nest_path_:*"" v='(+_nest_path_:\\/parts)'}))&q=*:*&indent=false";
+
+        private const string ScoredResponse =
+            "{\"response\":{\"numFound\":2,\"start\":0,\"docs\":[{\"id\":\"1\",\"name_s\":\"Bike\",\"score\":2.5},{\"id\":\"2\",\"name_s\":\"Bell\",\"score\":0.75}]}}";
+
         private const string TwoItems = "{\"response\":{\"numFound\":2,\"start\":0,\"docs\":[{\"id\":\"1\",\"name_s\":\"Bike\"},{\"id\":\"2\",\"name_s\":\"Bell\"}]}}";
 
         private RecordingHttpMessageHandler _handler = null!;
@@ -566,6 +584,114 @@ namespace SolrCoreTests
             Assert.Throws<ArgumentException>(() => new Knn("embedding_v3", vector));
         }
 
+        [Test]
+        public void Where_WithAnyOnChildDocuments_SendsAParentQueryThatWorksNextToOtherClauses()
+        {
+            var query = _items.Where(item => item.Active && item.Parts!.Any(part => part.Price > 100));
+
+            Assert.That(Render(query), Is.EqualTo(ExpectedAnyFilter));
+        }
+
+        [Test]
+        public void Where_WithAQuoteInsideAny_EscapesItForSolr()
+        {
+            var query = _items.Where(item => item.Parts!.Any(part => part.Name == "O'Brien"));
+
+            Assert.That(Render(query), Is.EqualTo(ExpectedQuotedAnyFilter));
+        }
+
+        [Test]
+        public void Where_WithAllAndPlainAny_SendsTheMatchingParentQueries()
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(Render(_items.Where(item => item.Parts!.All(part => part.Price < 10))), Is.EqualTo(ExpectedAllFilter));
+                Assert.That(Render(_items.Where(item => item.Parts!.Any())), Is.EqualTo(ExpectedPlainAnyFilter));
+            });
+        }
+
+        [Test]
+        public void Where_WithANullCheckOnChildDocuments_AsksWhetherThereAreAnyChildren()
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(Render(_items.Where(item => item.Parts != null)), Is.EqualTo(ExpectedPlainAnyFilter));
+                Assert.That(Render(_items.Where(item => item.Parts == null)), Is.EqualTo(ExpectedNoChildrenFilter));
+                Assert.That(Render(_items.Where(item => item.Tags != null)), Is.EqualTo("?fq=tags_ss:*&q=*:*&indent=false"));
+            });
+        }
+
+        [Test]
+        public void Where_WithAnyThatSolrCantDo_ThrowsNotSupportedException()
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.Throws<NotSupportedException>(() => _items.Where(item => item.Parts!.Any(part => part.Price > item.Price)));
+                Assert.Throws<NotSupportedException>(() => _items.Where(item => item.Tags!.Any(tag => tag == "red")));
+                Assert.Throws<NotSupportedException>(() => _items.Where(item => item.Parts!.Any(part => item.Parts!.Any())));
+            });
+        }
+
+        [Test]
+        public void Select_WithPropertiesOnly_AsksSolrForJustThoseFields()
+        {
+            var query = _items.Where(item => item.Active).Select(item => new { item.Name, Total = item.Price * 2, item.Tags });
+
+            Assert.That(query.ToQueryBuilder().Render(new Builder()), Is.EqualTo("?fl=name_s,price_d,tags_ss&fq=active_b:true&q=*:*&indent=false"));
+        }
+
+        [Test]
+        public void Select_WhenItNeedsTheWholeDocument_AsksForEveryField()
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(_items.Select(item => Describe(item)).ToQueryBuilder().Render(new Builder()), Is.EqualTo("?q=*:*&indent=false"));
+                Assert.That(_items.Select(item => item.Parts).ToQueryBuilder().Render(new Builder()), Is.EqualTo("?q=*:*&indent=false"));
+                Assert.That(_items.Select(item => 1).ToQueryBuilder().Render(new Builder()), Is.EqualTo("?fl=id&q=*:*&indent=false"));
+            });
+        }
+
+        [Test]
+        public async Task Select_ToListAsync_RunsTheSelectorOnEachDocument()
+        {
+            var names = await _items.Query().Select(item => item.Name!.ToUpperInvariant()).ToListAsync();
+
+            Assert.That(names, Is.EqualTo(new[] { "BIKE", "BELL" }));
+        }
+
+        [Test]
+        public async Task Select_AsAsyncEnumerable_PagesWithTheFieldList()
+        {
+            _handler.ResponseContent = Page("A1", "1");
+
+            var ids = new List<string>();
+            await foreach (var id in _items.Select(item => item.Id).AsAsyncEnumerable())
+            {
+                ids.Add(id);
+            }
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ids, Is.EqualTo(new[] { "1" }));
+                Assert.That(ReadParameters(_handler.Requests.Single()), Does.StartWith("fl=id&").And.Contain("cursorMark=*"));
+            });
+        }
+
+        [Test]
+        public async Task ToScoredListAsync_WhenCalled_AsksForTheScoreAndReturnsItWithEachDocument()
+        {
+            _handler.ResponseContent = ScoredResponse;
+
+            var results = await _items.Search(item => item.Name == "Bike").ToScoredListAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(ReadParameters(_handler.Requests.Single()), Does.StartWith("fl=*,score&"));
+                Assert.That(results.Select(result => result.Document.Name), Is.EqualTo(new[] { "Bike", "Bell" }));
+                Assert.That(results.Select(result => result.Score), Is.EqualTo(new[] { 2.5, 0.75 }));
+            });
+        }
+
         private static string Page(string nextCursorMark, params string[] ids)
         {
             var documents = string.Join(",", ids.Select(id => $"{{\"id\":\"{id}\"}}"));
@@ -596,6 +722,11 @@ namespace SolrCoreTests
         private static TestCaseData Case(System.Linq.Expressions.Expression<Func<CatalogItem, bool>> predicate, string expectedFilter, string name)
         {
             return new TestCaseData(predicate, expectedFilter).SetArgDisplayNames(name);
+        }
+
+        private static string Describe(CatalogItem item)
+        {
+            return $"{item.Name} costs {item.Price}";
         }
 
         private static int GetQuantity()
