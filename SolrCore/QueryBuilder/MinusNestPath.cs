@@ -2,12 +2,11 @@ namespace SolrCore.QueryBuilder
 {
     public class MinusNestPath : Query
     {
-        private readonly Path _path;
+        private readonly NestPath _path;
 
-        public MinusNestPath(Path path)
+        public MinusNestPath(NestPath path)
         {
-            path.ChangeStyle(NestPathStyle.Minus);
-            _path = path;
+            _path = path.CopyWithMinusStyle();
         }
 
         public override string Render(Builder dto)

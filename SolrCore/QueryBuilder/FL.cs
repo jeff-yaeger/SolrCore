@@ -5,7 +5,7 @@ namespace SolrCore.QueryBuilder
 
     public class FL : Query
     {
-        private readonly FieldsBase _fields;
+        private readonly FieldsBase? _fields;
         private readonly IList<IQuery> _queries = new List<IQuery>();
 
         public FL(params IQuery[] queries)

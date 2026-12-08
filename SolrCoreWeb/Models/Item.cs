@@ -1,11 +1,9 @@
 namespace SolrCoreWeb.Models
 {
     using EntityModels;
-    using Newtonsoft.Json;
     using SolrCore.Models;
 
-    [JsonObject(ItemNullValueHandling = NullValueHandling.Ignore)]
-    public class Item : SolrEntity<Item>, IName, ICreated<string>, ILastUpdated<string>, ISolrId<string>, ISoftDelete
+    public class Item : SolrEntity<Item>, IName, ICreated<string?>, ILastUpdated<string?>, ISolrId<string>, ISoftDelete, ISolrSoftDelete
     {
         static Item()
         {
@@ -13,7 +11,7 @@ namespace SolrCoreWeb.Models
         }
 
         [SolrFieldName("description_s")]
-        public string Description { get; set; }
+        public string? Description { get; set; }
 
         [SolrFieldName("type_i")]
         public int? Type { get; set; }
@@ -43,7 +41,7 @@ namespace SolrCoreWeb.Models
         public string? CreatedUserId { get; set; }
 
         [SolrFieldName("id")]
-        public string? Id { get; set; }
+        public string Id { get; set; } = string.Empty;
 
         [SolrFieldName("lastUpdatedDate_dt")]
         public DateTime LastUpdatedDate { get; set; }
@@ -52,7 +50,7 @@ namespace SolrCoreWeb.Models
         public string? LastUpdatedUserId { get; set; }
 
         [SolrFieldName("name_s")]
-        public string Name { get; set; }
+        public string Name { get; set; } = string.Empty;
 
         [SolrFieldName("active_b")]
         public bool Active { get; set; }
@@ -83,7 +81,7 @@ namespace SolrCoreWeb.Models
         public string? Name { get; set; }
 
         [SolrFieldName("id")]
-        public string? Id { get; set; }
+        public string Id { get; set; } = string.Empty;
 
         public void NewId()
         {
@@ -106,7 +104,7 @@ namespace SolrCoreWeb.Models
         public SolrChild3? Child { get; set; }
 
         [SolrFieldName("id")]
-        public string? Id { get; set; }
+        public string Id { get; set; } = string.Empty;
 
         public void NewId()
         {
@@ -133,7 +131,7 @@ namespace SolrCoreWeb.Models
         public string? Name { get; set; }
 
         [SolrFieldName("id")]
-        public string? Id { get; set; }
+        public string Id { get; set; } = string.Empty;
 
         public void NewId()
         {

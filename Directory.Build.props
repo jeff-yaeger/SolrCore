@@ -1,0 +1,31 @@
+<Project>
+
+    <PropertyGroup>
+        <LibraryTargetFrameworks Condition="'$(LibraryTargetFrameworks)' == ''">net8.0;net9.0;net10.0;net11.0</LibraryTargetFrameworks>
+        <TestTargetFrameworks Condition="'$(TestTargetFrameworks)' == ''">net10.0</TestTargetFrameworks>
+        <LangVersion>latest</LangVersion>
+        <Nullable>enable</Nullable>
+        <Deterministic>true</Deterministic>
+    </PropertyGroup>
+
+    <PropertyGroup>
+        <Version>11.0.2</Version>
+        <Authors>Ebasoft</Authors>
+        <Company>Ebasoft</Company>
+        <Product>SolrCore</Product>
+        <PackageLicenseExpression>MIT</PackageLicenseExpression>
+        <PackageProjectUrl>https://github.com/jeff-yaeger/SolrCore</PackageProjectUrl>
+        <RepositoryUrl>https://github.com/jeff-yaeger/SolrCore</RepositoryUrl>
+        <RepositoryType>git</RepositoryType>
+        <PackageTags>solr;apache-solr;search;json;client</PackageTags>
+        <PublishRepositoryUrl>true</PublishRepositoryUrl>
+        <EmbedUntrackedSources>true</EmbedUntrackedSources>
+        <IncludeSymbols>true</IncludeSymbols>
+        <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(GITHUB_ACTIONS)' == 'true'">
+        <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+    </PropertyGroup>
+
+</Project>

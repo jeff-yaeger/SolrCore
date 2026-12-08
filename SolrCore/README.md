@@ -1,26 +1,108 @@
 # SolrCore
 
-A lightweight Apache Solr adapter for .Net 7+
+A lightweight Apache Solr client for .NET 8, 9, 10 and 11. It talks to Solr in JSON only and plugs into the normal .NET dependency injection setup.
 
-Use:
+```csharp
+builder.Services.AddSolrCore(options => options.BaseAddress = new Uri("http://localhost:8983/"))
+    .AddSolrRepository<string, Item>("items");
+```
 
-In Program.cs add:
-builder.Services.AddHttpClient("SolrCore", httpClient => { httpClient.BaseAddress = new
-Uri("http://localhost:8983/"); });
+Then inject ISolrRepository<string, Item> wherever you need it. The full guide, with querying, atomic updates, soft deletes and nested documents, is at https://github.com/jeff-yaeger/SolrCore.
 
-builder.Services.AddSingleton<IHttpContextAccessor, HttpContextAccessor>();
-builder.Services.AddSolrCore<TKey, TEntity>("YourSolrCoreName");
+To fill in created and updated values before every write, add [Ebasoft.SolrCore.EntityDefaults](https://www.nuget.org/packages/Ebasoft.SolrCore.EntityDefaults).
 
-//You do not have to add anything here. Defaults will be used if you don't want any custom behavior.
-builder.Services.AddSolr(typeof(YourCustomSerializer), typeof(YourCustomDefaultSetter));
-
-Check out https://github.com/jeff-yaeger/SolrCore to see how the web project is set up and for usage.
-
-see:https://www.nuget.org/packages/EbaSoft.SolrCore
-
-[![Run in Postman](https://run.pstmn.io/button.svg)](https://app.getpostman.com/run-collection/27173723-bc9258dd-27eb-4c39-9b2b-c33cae354883?action=collection%2Ffork&collection-url=entityId%3D27173723-bc9258dd-27eb-4c39-9b2b-c33cae354883%26entityType%3Dcollection%26workspaceId%3Ddceebdce-605e-4c97-82d4-4415b2d0d34b#?env%5BDevelopment%5D=W3sia2V5IjoidXJsIiwidmFsdWUiOiJodHRwOi8vbG9jYWxob3N0OjUwMDAiLCJlbmFibGVkIjp0cnVlLCJ0eXBlIjoiZGVmYXVsdCIsInNlc3Npb25WYWx1ZSI6Imh0dHA6Ly9sb2NhbGhvc3Q6NTAwMCIsInNlc3Npb25JbmRleCI6MH0seyJrZXkiOiJ0b2tlbiIsInZhbHVlIjoiYXNvYXNqZGZpODkwNzIzNHEwOTh1aXdxZWZyIiwiZW5hYmxlZCI6dHJ1ZSwidHlwZSI6InNlY3JldCIsInNlc3Npb25WYWx1ZSI6ImFzb2FzamRmaTg5MDcyMzRxMDk4dWl3cWVmciIsInNlc3Npb25JbmRleCI6MX1d)
+Tested against Solr 9.11 and 10.1, standalone and SolrCloud.
 
 Changes:
+
+v11.0.2 -
+
+- Fixed the first search after an app starts returning soft-deleted documents. The soft delete check is set up in the entity's static constructor, and .NET hadn't run it yet. Each repository now runs it when it's created.
+
+v11.0.1 -
+
+Use this instead of 11.0.0. Version 11.0.0 went out without the last round of fixes, including the one where Set(null) wiped the whole document. The list below compares 11.0.1 with 8.0.0.
+
+This is a big release with breaking changes. If you're upgrading from 8.0.0 or earlier, go through this list first.
+
+Breaking changes:
+
+- Only targets .NET 8, 9, 10 and 11. If you're on .NET Framework or .NET Standard, stay on 8.0.0.
+- Setup changed. Use AddSolrCore(options => ...) and then AddSolrRepository<TKey, TEntity>(...) for each core. This replaces AddHttpClient("SolrCore", ...), AddSolrCore<TKey, TEntity>(coreName) and AddSolr().
+- Newtonsoft was removed. Newtonsoft attributes like JsonObject are ignored now. Null values are left out automatically.
+- The EbaSoft.EntityDefaults support moved to its own package. Install Ebasoft.SolrCore.EntityDefaults and call .AddEntityDefaults<YourSetter>() on the builder.
+- Soft delete uses ISolrSoftDelete instead of ISoftDelete.
+- Delete types implement ISolrDocument<TKey> instead of IEntity<TKey>. Types that should send an update when deleted implement ISolrDeleteAsUpdate instead of relying on IOnDelete<TKey>.
+- Add, update and delete return Task instead of Task<bool>. If Solr rejects a request, they throw a SolrException.
+- The bool commit parameter was replaced by SolrCommit. The default changed from a hard commit on every write to a commit within one second.
+- Overwrite protection is off by default. If you relied on it to create ids, set UseOverwriteProtection = true on the repository. Otherwise Solr will reject documents without an id.
+- Values in ByField and ByRange are escaped now. If you passed wildcards like "Bik*", use the new Raw query instead.
+- GetAsync takes a QueryBuilder.
+- Renamed SortEnum to SortDirection, QOperatorEnum to QueryOperator, and Path to NestPath. Path clashed with System.IO.Path in every project that uses implicit usings.
+- DocResponse.NumFound is a long.
+- Queries without Rows return 10 results, Solr's own default, instead of 100,000. If you relied on getting everything, set DefaultRows on the server or the repository, or add Rows to the query.
+- Rows needs a number. new Rows() used to mean 100,000.
+- A null value in ByField throws an ArgumentNullException. It used to send a query Solr couldn't read.
+- IQuote has a new RenderQuoted method. This only matters if you wrote your own IQuote.
+- Default queries with And, like soft delete's active check, are sent as filter queries (fq) instead of being added to your query. Results are the same, but they no longer change the score.
+- ParentWhich and ChildOf without a parent filter use every top-level document. They used to use every document, which Solr rejected or matched nothing with.
+- Start can't be negative.
+
+Added:
+
+- Added support for the same type in several cores, and for several Solr servers in one app.
+- Added options for each repository: core name, overwrite protection and default commit.
+- Added ISolrWriteInterceptor, which runs before every add, update and delete.
+- Added the Raw query for wildcards and your own Solr syntax.
+- Added request logging at the Debug level through ILogger.
+- Added a CancellationToken to every repository method.
+- ByRange accepts numbers and dates, and a null or "*" bound is open.
+- Added DefaultRows to the server and repository options, so you can change how many results a query returns without adding Rows to every query.
+- Added NextCursorMark to SolrResponse.
+- Added a parents option to ChildOf, for choosing which parents to return the children of.
+
+Changed:
+
+- Switched to System.Text.Json.
+- Queries are sent as a form POST, so long queries and special characters work.
+- Deleting by id uses Solr's delete by id, which also removes nested documents.
+- Dates are sent in UTC and keep their milliseconds.
+- SameOperatorQuery puts a space between its clauses.
+
+Fixed:
+
+- Fixed dates being sent on a 12-hour clock. 1 PM was sent to Solr as 01.
+- Fixed numbers in queries depending on the machine's language settings. A German machine sent 5.5 as 5,5.
+- Fixed a soft delete through a full entity type replacing the whole document.
+- Fixed range updates losing values set by the entity setter when given something like items.Select(...).
+- Fixed GetAsync<TResult> not translating field names.
+- Fixed failed requests silently returning false or an empty result.
+- Fixed queries with several clauses only matching the last clause when the type had a default query, like soft delete's active filter.
+- Fixed overwrite protection failing on batches over 1,024 documents.
+- Fixed new Set(null) wiping the whole document instead of clearing one field.
+- Fixed an Or or And query losing its parentheses after being rendered once, which changed what it matched if you used it again.
+- Fixed SameOperatorQuery permanently switching its ByField queries to quoted.
+- Fixed an empty string in ByField sending a query Solr couldn't read.
+- Fixed soft deletes by query and DeleteAll stopping at 100,000 documents. They now page through every match.
+- Fixed ParentWhich and ChildOf failing with a syntax error when the type had a default query, like soft delete's active check.
+- Fixed MinusNestPath changing the NestPath passed to it, which added an extra /* each time it was reused.
+- Fixed HTML error pages, from Solr or a proxy, filling the SolrException message with raw HTML.
+- Fixed a 200 OK response that isn't JSON throwing a confusing JsonException.
+
+v8.0.0 -
+
+Updated package versions for .NET 8.
+
+
+v7.0.0 -
+
+Upgraded package versions. Synced with .NET version.
+
+v1.0.11 -
+
+Changed extension methods now return the service collection so they can be chained together.
+
+Changed entity setter to be generic to fix issue of entity id being fixed to the same type as the user id. 
 
 v1.0.10 -
 

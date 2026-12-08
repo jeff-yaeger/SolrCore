@@ -1,5 +1,7 @@
 namespace SolrCore.Models
 {
+    using System.Text.Json.Serialization;
+
     public class AddDistinct : IUpdate
     {
         public AddDistinct(object value)
@@ -8,6 +10,7 @@ namespace SolrCore.Models
         }
 
         [SolrFieldName("add-distinct")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public object Value { get; }
     }
 }

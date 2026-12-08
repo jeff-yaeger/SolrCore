@@ -19,15 +19,14 @@ namespace SolrCore.QueryBuilder
             return dto.Sb.ToString();
         }
 
-        protected static string GetFieldName(string name, IDictionary<string, string> translationDictionary)
+        protected static string GetFieldName(string name, IDictionary<string, string>? translationDictionary)
         {
             if (translationDictionary == null)
             {
                 return name;
             }
 
-            var succeed = translationDictionary.TryGetValue(name, out var translatedName);
-            return succeed ? translatedName : name;
+            return translationDictionary.TryGetValue(name, out var translatedName) ? translatedName : name;
         }
 
         public Query Or(Query queryBuilder)

@@ -12,13 +12,10 @@ namespace SolrCoreWeb.Controllers
     [Route("[controller]")]
     public class TestController : ControllerBase
     {
-        private readonly ILogger<TestAuthenticatedController> _logger;
         private readonly ISolrRepository<string, Item> _solrRepository;
 
-        public TestController(ILogger<TestAuthenticatedController> logger,
-            ISolrRepository<string, Item> solrRepository)
+        public TestController(ISolrRepository<string, Item> solrRepository)
         {
-            _logger = logger;
             _solrRepository = solrRepository;
         }
 
@@ -38,13 +35,13 @@ namespace SolrCoreWeb.Controllers
                 new FL(
                     new Fields("id", nameof(Item.Name), nameof(Item.Price))
                 ),
-                new Sort(nameof(Item.CreatedDate), SortEnum.Desc),
+                new Sort(nameof(Item.CreatedDate), SortDirection.Desc),
                 new Start(),
                 new Rows(10)
             );
 
-            var res = await _solrRepository.GetAsync(query);
-            return Ok(res);
+            var response = await _solrRepository.GetAsync(query);
+            return Ok(response);
         }
 
         [HttpGet("GetParents")]
@@ -52,65 +49,61 @@ namespace SolrCoreWeb.Controllers
         {
             var query = new QueryBuilder(
                 new Q(new ParentWhich(
-                        minusNestPath: new MinusNestPath(new Path()),
+                        minusNestPath: new MinusNestPath(new NestPath()),
                         plusNestPath: new PlusNestPath(
-                            new Path(Item.Translations[nameof(Item.Child)]),
+                            new NestPath(Item.Translations[nameof(Item.Child)]),
                             new ByRange<SolrChild>(nameof(SolrChild.Price), "15", "100"))
                     )
                 )
                 , new Rows(10)
             );
 
-            var res = await _solrRepository.GetAsync(query, true);
-            return Ok(res);
+            var response = await _solrRepository.GetAsync(query, true);
+            return Ok(response);
         }
 
         [HttpGet("GetChildren")]
         public async Task<IActionResult> GetChildren()
         {
             var query = new QueryBuilder(
-                new Q(new ChildOf(
-                        minusNestPath: new MinusNestPath(new Path(Item.Translations[nameof(Item.Children)])),
-                        plusNestPath: new PlusNestPath(
-                            new Path(Item.Translations[nameof(Item.Children)]),
-                            new ByRange<SolrChild2>(nameof(SolrChild2.Price), "0", "30"))
-                    )
-                )
-                , new Rows(10)
-            );
+                new Q(new ChildOf(parents: new ByField(nameof(Item.Active), true))),
+                new FQ(new PlusNestPath(
+                    new NestPath(Item.Translations[nameof(Item.Children)]),
+                    new ByRange<SolrChild2>(nameof(SolrChild2.Price), 0, 30))),
+                new Rows(10));
 
-            var res = await _solrRepository.GetAsync(query, true);
-            return Ok(res);
+            var response = await _solrRepository.GetAsync<SolrChild2>(query, true);
+            return Ok(response);
         }
 
         [HttpPost]
-        public async Task<bool> Post(Item item)
+        public async Task<IActionResult> Post(Item item)
         {
-            var res = await _solrRepository.AddAsync(item);
-            return res;
+            await _solrRepository.AddAsync(item);
+            return NoContent();
         }
 
         [HttpPost("Range")]
-        public async Task<bool> PostRange(IEnumerable<Item> items)
+        public async Task<IActionResult> PostRange(IEnumerable<Item> items)
         {
-            var res = await _solrRepository.AddRangeAsync(items);
-            return res;
+            await _solrRepository.AddRangeAsync(items);
+            return NoContent();
         }
 
         [HttpPut]
-        public async Task<bool> Put(Item item)
+        public async Task<IActionResult> Put(Item item)
         {
             var update = Map(item);
-            var res = await _solrRepository.UpdateAsync(update);
-            return res;
+            await _solrRepository.UpdateAsync(update);
+            return NoContent();
         }
 
         [HttpPut("Range")]
-        public async Task<bool> PutRange(IEnumerable<Item> items)
+        public async Task<IActionResult> PutRange(IEnumerable<Item> items)
         {
             var updates = items.Select(Map);
-            var res = await _solrRepository.UpdateRangeAsync(updates);
-            return res;
+            await _solrRepository.UpdateRangeAsync(updates);
+            return NoContent();
         }
 
         private static ItemUpdate Map(Item item)
@@ -125,10 +118,10 @@ namespace SolrCoreWeb.Controllers
         }
 
         [HttpDelete("{id}")]
-        public async Task<bool> Delete(string id)
+        public async Task<IActionResult> Delete(string id)
         {
-            var res = await _solrRepository.DeleteAsync<ItemUpdate>(id);
-            return res;
+            await _solrRepository.DeleteAsync<ItemUpdate>(id);
+            return NoContent();
         }
     }
 }

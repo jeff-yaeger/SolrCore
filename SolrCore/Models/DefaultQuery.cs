@@ -4,13 +4,13 @@ namespace SolrCore.Models
 
     public class DefaultQuery
     {
-        public DefaultQuery(QOperatorEnum operatorEnum, Query query)
+        public DefaultQuery(QueryOperator @operator, Query query)
         {
-            OperatorEnum = operatorEnum;
+            Operator = @operator;
             Query = query;
         }
 
-        public QOperatorEnum OperatorEnum { get; set; }
+        public QueryOperator Operator { get; set; }
         public Query Query { get; set; }
     }
 }

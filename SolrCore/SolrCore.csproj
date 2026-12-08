@@ -1,22 +1,18 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <TargetFramework>netstandard2.0</TargetFramework>
+        <TargetFrameworks>$(LibraryTargetFrameworks)</TargetFrameworks>
         <PackageId>Ebasoft.SolrCore</PackageId>
-        <Version>1.0.10</Version>
-        <Authors>Ebasoft</Authors>
-        <Company>Ebasoft</Company>
-        <Product>SolrCore</Product>
-        <PackageLicenseExpression>MIT</PackageLicenseExpression>
+        <Description>A lightweight Apache Solr client for .NET that speaks JSON only: typed queries, nested documents, atomic updates and soft deletes.</Description>
         <PackageReadmeFile>README.md</PackageReadmeFile>
+        <EnablePackageValidation>true</EnablePackageValidation>
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="EbaSoft.EntityDefaults" Version="1.0.1" />
-        <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="7.0.0" />
-        <PackageReference Include="Microsoft.Extensions.Http" Version="7.0.0" />
-        <PackageReference Include="Newtonsoft.Json" Version="13.0.1" />
-        <PackageReference Include="System.Text.Json" Version="7.0.2" />
+        <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="8.0.2" />
+        <PackageReference Include="Microsoft.Extensions.Http" Version="8.0.1" />
+        <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.3" />
         <None Include="README.md" Pack="true" PackagePath="\" />
     </ItemGroup>
+
 </Project>

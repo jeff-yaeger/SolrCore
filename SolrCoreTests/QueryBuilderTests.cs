@@ -7,9 +7,9 @@ namespace SolrCoreTests
 
     public class QueryBuilderTests
     {
-        private Builder _builder;
-        private List<DefaultQuery> _defaultQueries;
-        private Dictionary<string, string> _translations;
+        private Builder _builder = null!;
+        private List<DefaultQuery> _defaultQueries = null!;
+        private Dictionary<string, string> _translations = null!;
 
         [SetUp]
         public void Setup()
@@ -22,7 +22,7 @@ namespace SolrCoreTests
                 { "Date", "date_dt" },
                 { "Active", "active_b" }
             };
-            _defaultQueries = new List<DefaultQuery> { new(QOperatorEnum.And, new ByField("Active", "true")) };
+            _defaultQueries = new List<DefaultQuery> { new(QueryOperator.And, new ByField("Active", "true")) };
         }
 
         [Test]
@@ -49,12 +49,12 @@ namespace SolrCoreTests
                                     new ByField<ItemChild>(nameof(ItemChild.Type), 15)))
                         ),
                         new Limit(10),
-                        new Sort<ItemChild>(nameof(ItemChild.Price), SortEnum.Desc),
+                        new Sort<ItemChild>(nameof(ItemChild.Price), SortDirection.Desc),
                         new FL(new Fields<ItemChild>(nameof(ItemChild.Price), nameof(ItemChild.Type)))
                     )
                 ),
-                new Sort("Name", SortEnum.Desc),
-                new QOperator(QOperatorEnum.And),
+                new Sort("Name", SortDirection.Desc),
+                new QOperator(QueryOperator.And),
                 new Start(1),
                 new Rows(10),
                 new Indent(true),
@@ -70,10 +70,8 @@ namespace SolrCoreTests
 
             var result = queryBuilder.Render(_builder);
             const string compare =
-                "?fl=name_s,price_d,Random,[child childFilter=(child_createdDate_dt:[NOW-2DAYS TO NOW] OR (child_name_s:Bob AND child_type_i:15)) limit=10 sort=child_price_d desc fl=child_price_d,child_type_i]&fq=price_d:99.0&fq=type_i:1&q.op=AND&q=((date_dt:[2023-04-20T12:00:00Z TO 2023-04-22T12:00:00Z] AND ((name_s:Popsicles AND price_d:5)^1.3 OR (name_s:Bicycles AND  NOT type_i:3))) AND active_b:true)&rows=10&sort=name_s desc&start=1&indent=true&id:\"1\"id:\"2\"&id:\"3\"id:\"Cheese\"";
+                "?fl=name_s,price_d,Random,[child childFilter=(child_createdDate_dt:[\"NOW-2DAYS\" TO \"NOW\"] OR (child_name_s:Bob AND child_type_i:15)) limit=10 sort=child_price_d desc fl=child_price_d,child_type_i]&fq=price_d:99.0&fq=type_i:1&fq=active_b:true&q.op=AND&q=(date_dt:[\"2023-04-20T12:00:00Z\" TO \"2023-04-22T12:00:00Z\"] AND ((name_s:Popsicles AND price_d:5)^1.3 OR (name_s:Bicycles AND  NOT type_i:3)))&rows=10&sort=name_s desc&start=1&indent=true&id:\"1\" id:\"2\"&id:\"3\" id:\"Cheese\"";
 
-            Assert.That(Builder.InstanceCount, Is.EqualTo(1));
-            Builder.InstanceCount = 0;
             Assert.That(result, Is.EqualTo(compare));
         }
 
@@ -86,17 +84,15 @@ namespace SolrCoreTests
                 new Q(
                     new ParentWhich(
                         new ByField("Name", "Popsicles"),
-                        new MinusNestPath(new Path("path", "to", "child")),
-                        new PlusNestPath(new Path("different", "path", "to", "child"), new ByField("Price", "99.0"))
+                        new MinusNestPath(new NestPath("path", "to", "child")),
+                        new PlusNestPath(new NestPath("different", "path", "to", "child"), new ByField("Price", "99.0"))
                     ))
             );
 
             var result = queryBuilder.Render(_builder);
             const string compare =
-                "?q={!parent which=\"name_s:Popsicles -_nest_path_:\\\\/path\\\\/to\\\\/child\\\\/*\"}(%2B_nest_path_:\\/different\\/path\\/to\\/child %2Bprice_d:99.0)&rows=100000&indent=false";
+                "?q={!parent which=\"name_s:Popsicles -_nest_path_:\\\\/path\\\\/to\\\\/child\\\\/*\"}(+_nest_path_:\\/different\\/path\\/to\\/child +price_d:99.0)&indent=false";
 
-            Assert.That(Builder.InstanceCount, Is.EqualTo(1));
-            Builder.InstanceCount = 0;
             Assert.That(result, Is.EqualTo(compare));
         }
 
@@ -108,17 +104,15 @@ namespace SolrCoreTests
             var queryBuilder = new QueryBuilder(
                 new Q(
                     new ParentWhich(
-                        minusNestPath: new MinusNestPath(new Path()),
-                        plusNestPath: new PlusNestPath(new Path("path"), new ByField("Price", "98.0"))
+                        minusNestPath: new MinusNestPath(new NestPath()),
+                        plusNestPath: new PlusNestPath(new NestPath("path"), new ByField("Price", "98.0"))
                     ))
             );
 
             var result = queryBuilder.Render(_builder);
             const string compare =
-                "?q={!parent which=\"*:* -_nest_path_:*\"}(%2B_nest_path_:\\/path %2Bprice_d:98.0)&rows=100000&indent=false";
+                "?q={!parent which=\"*:* -_nest_path_:*\"}(+_nest_path_:\\/path +price_d:98.0)&indent=false";
 
-            Assert.That(Builder.InstanceCount, Is.EqualTo(1));
-            Builder.InstanceCount = 0;
             Assert.That(result, Is.EqualTo(compare));
         }
 
@@ -131,18 +125,84 @@ namespace SolrCoreTests
                 new Q(
                     new ChildOf(
                         new ByField("Name", "Popsicles"),
-                        new MinusNestPath(new Path("path", "to", "child")),
-                        new PlusNestPath(new Path("different", "path", "to", "child"), new ByField("Price", "1.01"))
+                        new MinusNestPath(new NestPath("path", "to", "child")),
+                        new PlusNestPath(new NestPath("different", "path", "to", "child"), new ByField("Price", "1.01"))
                     ))
             );
 
             var result = queryBuilder.Render(_builder);
             const string compare =
-                "?q={!child of=\"name_s:Popsicles -_nest_path_:\\\\/path\\\\/to\\\\/child\\\\/*\"}(%2B_nest_path_:\\/different\\/path\\/to\\/child %2Bprice_d:1.01)&rows=100000&indent=false";
+                "?q={!child of=\"name_s:Popsicles -_nest_path_:\\\\/path\\\\/to\\\\/child\\\\/*\"}(+_nest_path_:\\/different\\/path\\/to\\/child +price_d:1.01)&indent=false";
 
-            Assert.That(Builder.InstanceCount, Is.EqualTo(1));
-            Builder.InstanceCount = 0;
             Assert.That(result, Is.EqualTo(compare));
+        }
+
+        [Test]
+        public void Render_WhenTypeHasADefaultQuery_SendsItAsAFilterAndLeavesTheQueryAlone()
+        {
+            _builder = new Builder(_translations, _defaultQueries);
+
+            var queryBuilder = new QueryBuilder(new Q(new SameOperatorQuery(new ByField("Name", "Bike"), new ByField("Name", "Car"))));
+
+            Assert.That(queryBuilder.Render(_builder), Is.EqualTo("?fq=active_b:true&q=name_s:\"Bike\" name_s:\"Car\"&indent=false"));
+        }
+
+        [Test]
+        public void Render_WhenChildOfHasParents_PutsTheParentsAfterTheFilterForAllParents()
+        {
+            var query = new ChildOf(parents: new ByField("Name", "Bike"));
+
+            Assert.That(query.Render(new Builder(_translations)), Is.EqualTo("{!child of=\"*:* -_nest_path_:*\"}name_s:Bike"));
+        }
+
+        [Test]
+        public void Render_WhenParentWhichHasNoParentFilter_UsesAllTopLevelDocuments()
+        {
+            var query = new ParentWhich(plusNestPath: new PlusNestPath(new NestPath("parts"), new ByField("Price", 5)));
+
+            Assert.That(query.Render(new Builder(_translations)), Is.EqualTo("{!parent which=\"*:* -_nest_path_:*\"}(+_nest_path_:\\/parts +price_d:5)"));
+        }
+
+        [Test]
+        public void Render_WhenANestPathIsReused_RendersTheSameEachTime()
+        {
+            var parts = new NestPath("parts");
+
+            var first = new MinusNestPath(parts).Render(new Builder());
+            var second = new MinusNestPath(parts).Render(new Builder());
+            var asPlus = new PlusNestPath(parts).Render(new Builder());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(second, Is.EqualTo(first));
+                Assert.That(asPlus, Is.EqualTo("(+_nest_path_:\\/parts)"));
+            });
+        }
+
+        [Test]
+        public void Render_WhenAnOperatorQueryWasRenderedBefore_StillKeepsItsParentheses()
+        {
+            var nameIsAOrB = new ByField("Name", "a").Or(new ByField("Name", "b"));
+
+            var renderedAlone = nameIsAOrB.Render(new Builder(_translations));
+            var renderedInsideAQuery = new QueryBuilder(new Q(nameIsAOrB.And(new ByField("Type", 1)))).Render(new Builder(_translations));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(renderedAlone, Is.EqualTo("name_s:a OR name_s:b"));
+                Assert.That(renderedInsideAQuery, Does.Contain("q=((name_s:a OR name_s:b) AND type_i:1)"));
+            });
+        }
+
+        [Test]
+        public void Render_WhenAByFieldWasUsedInASameOperatorQuery_LeavesItUnquotedElsewhere()
+        {
+            var nameIsBike = new ByField("Name", "Bike");
+            new QueryBuilder(new Q(new SameOperatorQuery(nameIsBike))).Render(new Builder(_translations));
+
+            var renderedAlone = nameIsBike.Render(new Builder(_translations));
+
+            Assert.That(renderedAlone, Is.EqualTo("name_s:Bike"));
         }
     }
 }

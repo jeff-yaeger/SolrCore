@@ -3,6 +3,6 @@ namespace SolrCore.Serializer
     public interface ISolrSerializer
     {
         string Serialize<TValue>(TValue value);
-        TValue Deserialize<TValue>(string json);
+        TValue? Deserialize<TValue>(string json);
     }
 }

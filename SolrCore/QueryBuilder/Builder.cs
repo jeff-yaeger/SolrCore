@@ -6,23 +6,18 @@ namespace SolrCore.QueryBuilder
 
     public class Builder
     {
-#if DEBUG
-        public static int InstanceCount;
-#endif
-        public readonly IList<DefaultQuery> DefaultQueries;
-        public readonly StringBuilder Sb = new StringBuilder();
-        public readonly IDictionary<string, string> Translations;
+        public readonly IList<DefaultQuery>? DefaultQueries;
+        public readonly int? DefaultRows;
         public readonly bool IgnoreDefaultQueries;
+        public readonly StringBuilder Sb = new StringBuilder();
+        public readonly IDictionary<string, string>? Translations;
 
-        public Builder(IDictionary<string, string> translations = null, IList<DefaultQuery> defaultQueries = null, bool ignoreDefaultQueries = false)
+        public Builder(IDictionary<string, string>? translations = null, IList<DefaultQuery>? defaultQueries = null, bool ignoreDefaultQueries = false, int? defaultRows = null)
         {
             IgnoreDefaultQueries = ignoreDefaultQueries;
             Translations = translations;
             DefaultQueries = defaultQueries;
-
-#if DEBUG
-            InstanceCount += 1;
-#endif
+            DefaultRows = defaultRows;
         }
     }
 }

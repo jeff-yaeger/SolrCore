@@ -1,16 +1,16 @@
 namespace SolrCore.Models
 {
-    using Newtonsoft.Json;
+    using System.Text.Json.Serialization;
 
     public class Set : IUpdate
     {
-        public Set(object value)
+        public Set(object? value)
         {
             Value = value;
         }
 
         [SolrFieldName("set")]
-        [JsonProperty]
-        public object Value { get; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+        public object? Value { get; }
     }
 }

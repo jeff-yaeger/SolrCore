@@ -1,10 +1,9 @@
-﻿namespace SolrCore.Models
+namespace SolrCore.Models
 {
     using System.Collections.Concurrent;
     using System.Collections.Generic;
     using System.Linq;
     using System.Reflection;
-    using EntityModels;
     using Query;
     using QueryBuilder;
 
@@ -16,15 +15,21 @@
         static SolrEntity()
         {
             Translations = new ConcurrentDictionary<string, string>(typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance)
-                .Where(p => p.GetCustomAttribute(typeof(SolrFieldNameAttribute)) != null)
-                .ToDictionary(x => x.Name, x => ((SolrFieldNameAttribute)x.GetCustomAttribute(typeof(SolrFieldNameAttribute))).Name));
+                .Select(property => (property.Name, Attribute: property.GetCustomAttribute<SolrFieldNameAttribute>()))
+                .Where(property => property.Attribute != null)
+                .ToDictionary(property => property.Name, property => property.Attribute!.Name));
+        }
+
+        public static string GetFieldName(string propertyName)
+        {
+            return Translations.TryGetValue(propertyName, out var fieldName) ? fieldName : propertyName;
         }
 
         protected static void SetStandardDefaults()
         {
-            if (typeof(ISoftDelete).IsAssignableFrom(typeof(T)))
+            if (typeof(ISolrSoftDelete).IsAssignableFrom(typeof(T)))
             {
-                DefaultQueries.Add(new DefaultQuery(QOperatorEnum.And, new ByField(nameof(ISoftDelete.Active), true.ToSolrValue())));
+                DefaultQueries.Add(new DefaultQuery(QueryOperator.And, new ByField(nameof(ISolrSoftDelete.Active), true.ToSolrValue())));
             }
         }
     }

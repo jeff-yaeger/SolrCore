@@ -1,44 +1,60 @@
 namespace SolrCore
 {
     using System;
+    using System.Globalization;
+    using System.Linq;
+    using System.Net.Http;
     using Connection;
-    using EntityDefaults;
-    using EntityModels;
+    using Interceptors;
     using Microsoft.Extensions.DependencyInjection;
-    using Models;
-    using Repository;
+    using Microsoft.Extensions.DependencyInjection.Extensions;
+    using Microsoft.Extensions.Logging;
     using Serializer;
 
     public static class Extensions
     {
-        public static void AddSolrCore<TKey, T>(this IServiceCollection serviceCollection, string coreName, bool useOverwriteProtection = true) where T : class where TKey : IEquatable<TKey>
+        public static SolrCoreBuilder AddSolrCore(this IServiceCollection serviceCollection, Action<SolrServerOptions> configure)
         {
-            serviceCollection.AddSingleton<ISolrRepository<TKey, T>, SolrRepository<TKey, T>>();
-            SolrRepository<TKey, T>.SetCoreName(coreName);
-            SolrRepository<TKey, T>.SetOverwriteProtection(useOverwriteProtection);
+            return serviceCollection.AddSolrCore(SolrCoreBuilder.DefaultServerName, configure);
         }
 
-        public static void AddSolr(this IServiceCollection serviceCollection, Type serializer = null, Type setter = null)
+        public static SolrCoreBuilder AddSolrCore(this IServiceCollection serviceCollection, string serverName, Action<SolrServerOptions> configure)
         {
-            serviceCollection.AddSingleton<ISolrConnection, SolrConnection>();
+            ArgumentNullException.ThrowIfNull(serviceCollection);
+            ArgumentException.ThrowIfNullOrEmpty(serverName);
+            ArgumentNullException.ThrowIfNull(configure);
 
-            if (serializer != null && typeof(ISolrSerializer).IsAssignableFrom(serializer))
+            var options = new SolrServerOptions();
+            configure(options);
+            var baseAddress = options.BaseAddress ?? throw new ArgumentException("SolrServerOptions.BaseAddress is required.", nameof(configure));
+            if (options.DefaultRows < 1)
             {
-                serviceCollection.AddSingleton(typeof(ISolrSerializer), serializer);
-            }
-            else
-            {
-                serviceCollection.AddSingleton<ISolrSerializer, SolrNewtonsoftJsonSerializer>();
+                throw new ArgumentException("SolrServerOptions.DefaultRows must be at least 1.", nameof(configure));
             }
 
-            if (setter != null && typeof(IEntitySetter).IsAssignableFrom(setter))
+            var serverAlreadyRegistered = serviceCollection.Any(descriptor => descriptor.IsKeyedService
+                && descriptor.ServiceType == typeof(ISolrConnection)
+                && Equals(descriptor.ServiceKey, serverName));
+            if (serverAlreadyRegistered)
             {
-                serviceCollection.AddSingleton(typeof(IEntitySetter), setter);
+                throw new InvalidOperationException($"A Solr server named '{serverName}' is already registered.");
             }
-            else
+
+            var httpClientName = $"SolrCore:{serverName}";
+            var httpClientBuilder = serviceCollection.AddHttpClient(httpClientName, httpClient =>
             {
-                serviceCollection.AddSingleton<IEntitySetter, DoNothingEntitySetter>();
-            }
+                httpClient.BaseAddress = WithTrailingSlash(baseAddress);
+                httpClient.Timeout = options.Timeout;
+            });
+
+            serviceCollection.AddKeyedSingleton<ISolrConnection>(serverName, (provider, _) => new SolrConnection(
+                provider.GetRequiredService<IHttpClientFactory>(),
+                httpClientName,
+                provider.GetService<ILogger<SolrConnection>>()));
+            serviceCollection.TryAddSingleton<ISolrSerializer, SolrSerializer>();
+            serviceCollection.TryAddSingleton<ISolrWriteInterceptor, DoNothingSolrWriteInterceptor>();
+
+            return new SolrCoreBuilder(serviceCollection, serverName, httpClientBuilder, options.DefaultRows);
         }
 
         public static string ToSolrValue(this bool value)
@@ -48,12 +64,18 @@ namespace SolrCore
 
         public static string ToSolrValue(this DateTime value)
         {
-            return value.ToString(Constants.SolrDateFormat);
+            var utcValue = value.Kind == DateTimeKind.Local ? value.ToUniversalTime() : value;
+            return utcValue.ToString(Constants.SolrDateFormat, CultureInfo.InvariantCulture);
         }
 
         public static string ToSolrValue(this DateTime? value)
         {
-            return value.HasValue ? value.Value.ToString(Constants.SolrDateFormat) : string.Empty;
+            return value.HasValue ? value.Value.ToSolrValue() : string.Empty;
+        }
+
+        private static Uri WithTrailingSlash(Uri baseAddress)
+        {
+            return baseAddress.AbsoluteUri.EndsWith('/') ? baseAddress : new Uri(baseAddress.AbsoluteUri + "/");
         }
     }
 }

@@ -4,10 +4,10 @@ namespace SolrCore.QueryBuilder
 
     public class PlusNestPath : Query
     {
-        private readonly Path _path;
+        private readonly NestPath _path;
         private readonly IQuery[] _queries;
 
-        public PlusNestPath(Path path, params IQuery[] queries)
+        public PlusNestPath(NestPath path, params IQuery[] queries)
         {
             _path = path;
             _queries = queries;
@@ -20,14 +20,13 @@ namespace SolrCore.QueryBuilder
 
         public override void Build(Builder dto)
         {
-            // + not encoding properly using %2b instead
-            dto.Sb.Append("(%2B_nest_path_:");
+            dto.Sb.Append("(+_nest_path_:");
             _path.Build(dto);
             if (_queries != null && _queries.Length > 0)
             {
                 foreach (var query in _queries)
                 {
-                    dto.Sb.Append(" %2B");
+                    dto.Sb.Append(" +");
                     query.Build(dto);
                 }
             }

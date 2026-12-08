@@ -4,7 +4,6 @@ namespace SolrCore.QueryBuilder
     {
         private readonly IBuilder[] _elements;
         private readonly string _operator;
-        private bool _seclude = true;
 
         protected Operator(string @operator, params IBuilder[] elements)
         {
@@ -14,23 +13,14 @@ namespace SolrCore.QueryBuilder
 
         public override void Build(Builder dto)
         {
-            if (_seclude)
-            {
-                dto.Sb.Append('(');
-            }
-
+            dto.Sb.Append('(');
             BuildQuery(dto);
-
-            if (_seclude)
-            {
-                dto.Sb.Append(')');
-            }
+            dto.Sb.Append(')');
         }
 
         public override string Render(Builder dto)
         {
-            _seclude = false;
-            return Render(Build, dto);
+            return Render(BuildQuery, dto);
         }
 
         private void BuildQuery(Builder dto)

@@ -4,9 +4,9 @@ namespace SolrCore.QueryBuilder
     {
         private readonly string _operator;
 
-        public QOperator(QOperatorEnum operatorEnum = QOperatorEnum.Or)
+        public QOperator(QueryOperator @operator = QueryOperator.Or)
         {
-            _operator = operatorEnum == QOperatorEnum.Or ? "OR" : "AND";
+            _operator = @operator == QueryOperator.Or ? "OR" : "AND";
         }
 
         public override string Render(Builder dto)
