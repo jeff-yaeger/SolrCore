@@ -8,6 +8,8 @@ namespace SolrCore.Facets
     [JsonConverter(typeof(FacetResultsConverter))]
     public sealed class FacetResults
     {
+        internal static readonly FacetResults Empty = new FacetResults();
+
         private readonly IReadOnlyDictionary<string, IReadOnlyList<FacetBucket>> _buckets;
         private readonly IReadOnlyDictionary<string, long> _counts;
 

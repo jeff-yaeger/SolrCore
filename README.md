@@ -190,9 +190,33 @@ var onSaleCount = response.Facets.GetCount("onSale");
 - **FacetByQuery** counts the results that match a lambda. Read it back by the name you gave it.
 - Each bucket has a Value and a Count. Values come back as text, the way Solr sends them: "Trek", "100.0" or "2026-01-01T00:00:00Z".
 - Facets count every match, not just the page that came back. Use `.Take(0)` when you only need the counts.
-- Each facet needs its own name. FacetBy and FacetByRange use the field's name, so to put both on one field, name one yourself with `.Facet(new TermsFacet("brandCounts", nameof(Item.Brand)))`.
+- FacetBy and FacetByRange are named after the property, so `response.Facets.GetBuckets(nameof(Item.Brand))` reads the same facet as `response.GetBuckets(item => item.Brand)`.
+- Each facet needs its own name. To put FacetBy and FacetByRange on one field, name one yourself with `.Facet(new TermsFacet("brandCounts", nameof(Item.Brand)))`.
 - With QueryBuilder, add `new JsonFacet(new TermsFacet("brands", nameof(Item.Brand)))` and read `response.Facets.GetBuckets("brands")`.
 - On SolrCloud, SolrCore asks each shard to recheck the top values, so their counts include every shard.
+
+#### Facets inside facets
+
+A facet can have its own facets, counted separately inside each bucket, like the price ranges for each brand:
+
+```csharp
+var response = await _items
+    .FacetBy(item => item.Brand, subFacets: brand => brand
+        .FacetByRange(item => item.Price, 0, 500, 100)
+        .FacetByQuery("onSale", item => item.OnSale))
+    .Take(0)
+    .ToResponseAsync();
+
+foreach (var brand in response.GetBuckets(item => item.Brand))
+{
+    var priceRanges = brand.Facets.GetBuckets(nameof(Item.Price));
+    var onSaleCount = brand.Facets.GetCount("onSale");
+}
+```
+
+- Every facet type takes subFacets, and they can go more than one level deep.
+- A bucket without nested facets has empty Facets.
+- With QueryBuilder, set SubFacets: `new TermsFacet("brands", nameof(Item.Brand)) { SubFacets = new[] { new RangeFacet(...) } }`.
 
 #### Keeping the other choices visible
 

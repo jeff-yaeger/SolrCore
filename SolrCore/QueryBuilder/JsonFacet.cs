@@ -2,7 +2,6 @@ namespace SolrCore.QueryBuilder
 {
     using System;
     using System.IO;
-    using System.Linq;
     using System.Text;
     using System.Text.Encodings.Web;
     using System.Text.Json;
@@ -15,11 +14,7 @@ namespace SolrCore.QueryBuilder
         public JsonFacet(params Facet[] facets)
         {
             ArgumentNullException.ThrowIfNull(facets);
-            var repeatedName = facets.GroupBy(facet => facet.Name).FirstOrDefault(group => group.Count() > 1)?.Key;
-            if (repeatedName != null)
-            {
-                throw new ArgumentException($"Two facets are named {repeatedName}. Give each facet its own name, because Solr returns the results by name.", nameof(facets));
-            }
+            Facet.ThrowIfNamesRepeat(facets, nameof(facets));
 
             _facets = facets;
         }

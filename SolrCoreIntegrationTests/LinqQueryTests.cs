@@ -263,6 +263,32 @@ namespace SolrCoreIntegrationTests
         }
 
         [Test]
+        public async Task FacetBy_WithSubFacets_CountsInsideEachBucketLikeCSharp()
+        {
+            var starts = new[] { 0.0, 50.0, 100.0, 150.0 };
+
+            var response = await Catalog()
+                .FacetBy(product => product.Tags, subFacets: tag => tag
+                    .FacetByRange(product => product.Price, 0, 200, 50)
+                    .FacetByQuery("cheap", product => product.Price < 10))
+                .Take(0)
+                .ToResponseAsync();
+
+            var buckets = response.GetBuckets(product => product.Tags);
+            Assert.Multiple(() =>
+            {
+                Assert.That(buckets.Select(bucket => bucket.Value), Is.EquivalentTo(new[] { "red", "sport" }));
+                foreach (var bucket in buckets)
+                {
+                    var tagged = _catalog.Where(product => product.Tags != null && product.Tags.Contains(bucket.Value)).ToList();
+                    var expectedRanges = starts.Select(start => new FacetBucket(start.ToString("0.0", CultureInfo.InvariantCulture), tagged.Count(product => product.Price >= start && product.Price < start + 50)));
+                    Assert.That(bucket.Facets.GetBuckets(nameof(Product.Price)), Is.EqualTo(expectedRanges), bucket.Value);
+                    Assert.That(bucket.Facets.GetCount("cheap"), Is.EqualTo(tagged.Count(product => product.Price < 10)), bucket.Value);
+                }
+            });
+        }
+
+        [Test]
         public async Task FacetByQuery_WhenCalled_CountsTheMatchesLikeCSharp()
         {
             var response = await Catalog().FacetByQuery("cheap", product => product.Price < 10).Take(0).ToResponseAsync();

@@ -25,6 +25,7 @@ v11.1.0 -
 - Added highlighting: `.Search(...).Highlight(item => item.Description)`, then `response.GetSnippets(item.Id, item => item.Description)`. Snippets are HTML-escaped, with only the `<em>` around matches left as HTML. QueryBuilder has HL.
 - Added grouping: `.OrderBy(item => item.Price).GroupBy(item => item.Brand, perGroup: 3).ToListAsync()` returns the best 3 of each brand. QueryBuilder has Group. On SolrCloud the total group count can be too high, as the README explains.
 - Added vector search: `.SearchNearest(item => item.Embedding, queryEmbedding, topK: 10)`. QueryBuilder has Knn. Your schema needs a DenseVectorField.
+- Facets can have facets inside each bucket: `.FacetBy(item => item.Brand, subFacets: brand => brand.FacetByRange(item => item.Price, 0, 500, 100))`. QueryBuilder facets have SubFacets.
 - Added Any and All on nested documents: `.Where(item => item.Parts.Any(part => part.Price > 100))`. `item.Parts != null` means the item has at least one part.
 - Added Select, which asks Solr only for the fields the lambda reads: `.Select(item => new { item.Name, item.Price })`.
 - Added ToScoredListAsync, which returns each document with its score.

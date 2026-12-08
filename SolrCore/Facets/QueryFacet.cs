@@ -24,7 +24,7 @@ namespace SolrCore.Facets
             writer.WriteStartObject(Name);
             writer.WriteString("type", "query");
             writer.WriteString("q", queryBuilder.Sb.ToString());
-            WriteDomain(writer);
+            WriteOptions(writer, builder);
             writer.WriteEndObject();
         }
     }

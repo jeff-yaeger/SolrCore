@@ -2,8 +2,8 @@ namespace SolrCore.Linq
 {
     using System;
     using System.Collections.Generic;
-    using System.Linq;
     using System.Diagnostics.CodeAnalysis;
+    using System.Linq;
     using System.Linq.Expressions;
     using System.Reflection;
     using Models;
@@ -12,30 +12,23 @@ namespace SolrCore.Linq
     {
         public static bool TryGetFieldName(Expression expression, ParameterExpression entity, [NotNullWhen(true)] out string? fieldName)
         {
-            var field = RemoveConversions(expression);
-            if (field is MemberExpression { Member.Name: nameof(Nullable<int>.Value), Expression: { } nullableField } && IsNullable(nullableField.Type))
-            {
-                field = RemoveConversions(nullableField);
-            }
-
-            if (field is MemberExpression { Expression: { } owner } member && RemoveConversions(owner) == entity)
-            {
-                fieldName = GetFieldName(member.Member);
-                return true;
-            }
-
-            fieldName = null;
-            return false;
+            fieldName = TryGetMember(expression, entity, out var member) ? GetFieldName(member) : null;
+            return fieldName != null;
         }
 
         public static string GetFieldName(LambdaExpression fieldSelector)
         {
-            if (TryGetFieldName(fieldSelector.Body, fieldSelector.Parameters[0], out var fieldName))
-            {
-                return fieldName;
-            }
+            return GetFieldName(GetMember(fieldSelector));
+        }
 
-            throw new ArgumentException($"Pick a property of the document, like p => p.Price. SolrCore can't use {fieldSelector} as a field.", nameof(fieldSelector));
+        public static string GetFieldName(MemberInfo member)
+        {
+            return member.GetCustomAttribute<SolrFieldNameAttribute>(inherit: true)?.Name ?? member.Name;
+        }
+
+        public static string GetPropertyName(LambdaExpression fieldSelector)
+        {
+            return GetMember(fieldSelector).Name;
         }
 
         public static bool IsSingleValue(Type type)
@@ -79,9 +72,26 @@ namespace SolrCore.Linq
             return unwrapped;
         }
 
-        public static string GetFieldName(MemberInfo member)
+        private static MemberInfo GetMember(LambdaExpression fieldSelector)
         {
-            return member.GetCustomAttribute<SolrFieldNameAttribute>(inherit: true)?.Name ?? member.Name;
+            if (TryGetMember(fieldSelector.Body, fieldSelector.Parameters[0], out var member))
+            {
+                return member;
+            }
+
+            throw new ArgumentException($"Pick a property of the document, like p => p.Price. SolrCore can't use {fieldSelector} as a field.", nameof(fieldSelector));
+        }
+
+        private static bool TryGetMember(Expression expression, ParameterExpression entity, [NotNullWhen(true)] out MemberInfo? member)
+        {
+            var field = RemoveConversions(expression);
+            if (field is MemberExpression { Member.Name: nameof(Nullable<int>.Value), Expression: { } nullableField } && IsNullable(nullableField.Type))
+            {
+                field = RemoveConversions(nullableField);
+            }
+
+            member = field is MemberExpression { Expression: { } owner } memberAccess && RemoveConversions(owner) == entity ? memberAccess.Member : null;
+            return member != null;
         }
     }
 }

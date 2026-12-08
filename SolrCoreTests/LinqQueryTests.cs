@@ -14,16 +14,22 @@ namespace SolrCoreTests
     public class LinqQueryTests
     {
         private const string ExpectedFacets =
-            "json.facet={\"name_s\":{\"type\":\"terms\",\"field\":\"name_s\",\"limit\":5,\"refine\":true},\"price_d\":{\"type\":\"range\",\"field\":\"price_d\",\"start\":0,\"end\":100,\"gap\":25},\"cheap\":{\"type\":\"query\",\"q\":\"price_d:[* TO \\\"10\\\"}\"}}";
+            "json.facet={\"Name\":{\"type\":\"terms\",\"field\":\"name_s\",\"limit\":5,\"refine\":true},\"Price\":{\"type\":\"range\",\"field\":\"price_d\",\"start\":0,\"end\":100,\"gap\":25},\"cheap\":{\"type\":\"query\",\"q\":\"price_d:[* TO \\\"10\\\"}\"}}";
 
         private const string ExpectedDateFacet =
-            "json.facet={\"created_dt\":{\"type\":\"range\",\"field\":\"created_dt\",\"start\":\"2026-01-01T00:00:00Z\",\"end\":\"2027-01-01T00:00:00Z\",\"gap\":\"+1MONTH\"}}";
+            "json.facet={\"Created\":{\"type\":\"range\",\"field\":\"created_dt\",\"start\":\"2026-01-01T00:00:00Z\",\"end\":\"2027-01-01T00:00:00Z\",\"gap\":\"+1MONTH\"}}";
+
+        private const string ExpectedSubFacets =
+            @"json.facet={""Name"":{""type"":""terms"",""field"":""name_s"",""limit"":10,""refine"":true,""facet"":{""Price"":{""type"":""range"",""field"":""price_d"",""start"":0,""end"":100,""gap"":50},""cheap"":{""type"":""query"",""q"":""price_d:[* TO \""10\""}""}}}}";
+
+        private const string SubFacetResponse =
+            @"{""response"":{""numFound"":3,""start"":0,""docs"":[]},""facets"":{""count"":3,""Name"":{""buckets"":[{""val"":""Bike"",""count"":2,""Price"":{""buckets"":[{""val"":0.0,""count"":1},{""val"":50.0,""count"":1}]},""cheap"":{""count"":1}},{""val"":""Bell"",""count"":1}]}}}";
 
         private const string FacetResponse =
-            "{\"response\":{\"numFound\":2,\"start\":0,\"docs\":[]},\"facets\":{\"count\":2,\"name_s\":{\"buckets\":[{\"val\":\"Bike\",\"count\":1},{\"val\":\"Bell\",\"count\":1}]},\"price_d\":{\"buckets\":[{\"val\":0.0,\"count\":2}]},\"cheap\":{\"count\":1}}}";
+            "{\"response\":{\"numFound\":2,\"start\":0,\"docs\":[]},\"facets\":{\"count\":2,\"Name\":{\"buckets\":[{\"val\":\"Bike\",\"count\":1},{\"val\":\"Bell\",\"count\":1}]},\"Price\":{\"buckets\":[{\"val\":0.0,\"count\":2}]},\"cheap\":{\"count\":1}}}";
 
         private const string ExpectedExcludedFacet =
-            "json.facet={\"name_s\":{\"type\":\"terms\",\"field\":\"name_s\",\"limit\":10,\"refine\":true,\"domain\":{\"excludeTags\":\"name\"}}}";
+            "json.facet={\"Name\":{\"type\":\"terms\",\"field\":\"name_s\",\"limit\":10,\"refine\":true,\"domain\":{\"excludeTags\":\"name\"}}}";
 
         private const string ExpectedHighlight =
             "hl=true&hl.method=unified&hl.requireFieldMatch=true&hl.fragsizeIsMinimum=false&hl.encoder=html&hl.fl=Description,name_s&f.Description.hl.snippets=2&f.Description.hl.fragsize=100&f.name_s.hl.snippets=1&f.name_s.hl.fragsize=200";
@@ -426,6 +432,43 @@ namespace SolrCoreTests
         }
 
         [Test]
+        public void FacetBy_WithSubFacets_NestsThemInsideTheFacet()
+        {
+            var query = _items.Query().FacetBy(item => item.Name, subFacets: name => name
+                .FacetByRange(item => item.Price, 0, 100, 50)
+                .FacetByQuery("cheap", item => item.Price < 10));
+
+            Assert.That(Render(query), Is.EqualTo($"?q=*:*&indent=false&{ExpectedSubFacets}"));
+        }
+
+        [Test]
+        public void FacetBy_WhenTwoSubFacetsHaveTheSameName_ThrowsArgumentException()
+        {
+            Assert.Throws<ArgumentException>(() => _items.Query().FacetBy(item => item.Name, subFacets: name => name
+                .FacetBy(item => item.Price)
+                .FacetByRange(item => item.Price, 0, 100, 50)));
+        }
+
+        [Test]
+        public async Task ToResponseAsync_WithSubFacets_ReturnsTheResultsInsideEachBucket()
+        {
+            _handler.ResponseContent = SubFacetResponse;
+
+            var response = await _items.Query().FacetBy(item => item.Name, subFacets: name => name.FacetByRange(item => item.Price, 0, 100, 50)).Take(0).ToResponseAsync();
+
+            var bike = response.GetBuckets(item => item.Name)[0];
+            var bell = response.GetBuckets(item => item.Name)[1];
+            Assert.Multiple(() =>
+            {
+                Assert.That(bike.Facets.GetBuckets(nameof(CatalogItem.Price)), Is.EqualTo(new[] { new FacetBucket("0.0", 1), new FacetBucket("50.0", 1) }));
+                Assert.That(bike.Facets.GetCount("cheap"), Is.EqualTo(1));
+                Assert.That(bell, Is.EqualTo(new FacetBucket("Bell", 1)));
+                Assert.That(bell.Facets.GetBuckets(nameof(CatalogItem.Price)), Is.Empty);
+                Assert.That(response.Facets.GetBuckets(nameof(CatalogItem.Name)), Has.Count.EqualTo(2));
+            });
+        }
+
+        [Test]
         public async Task ToResponseAsync_WithFacets_ReturnsTheBucketsAndCounts()
         {
             _handler.ResponseContent = FacetResponse;
@@ -450,7 +493,7 @@ namespace SolrCoreTests
             Assert.Multiple(() =>
             {
                 Assert.That(response.Facets.Count, Is.Zero);
-                Assert.That(response.Facets.GetBuckets("name_s"), Is.Empty);
+                Assert.That(response.Facets.GetBuckets(nameof(CatalogItem.Name)), Is.Empty);
             });
         }
 

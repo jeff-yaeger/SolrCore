@@ -7,10 +7,10 @@ namespace SolrCoreTests
     public class SolrSerializerTests
     {
         private const string FacetResponse =
-            "{\"facets\":{\"count\":3,\"brand_s\":{\"buckets\":[{\"val\":\"Trek\",\"count\":2},{\"val\":5,\"count\":1}]},\"cheap\":{\"count\":1}}}";
+            "{\"facets\":{\"count\":3,\"brand_s\":{\"buckets\":[{\"val\":\"Trek\",\"count\":2,\"color_s\":{\"buckets\":[{\"val\":\"Red\",\"count\":2}]}},{\"val\":5,\"count\":1}]},\"cheap\":{\"count\":1}}}";
 
         private const string FacetsWrittenBack =
-            "{\"count\":3,\"brand_s\":{\"buckets\":[{\"val\":\"Trek\",\"count\":2},{\"val\":\"5\",\"count\":1}]},\"cheap\":{\"count\":1}}";
+            "{\"count\":3,\"brand_s\":{\"buckets\":[{\"val\":\"Trek\",\"count\":2,\"color_s\":{\"buckets\":[{\"val\":\"Red\",\"count\":2}]}},{\"val\":\"5\",\"count\":1}]},\"cheap\":{\"count\":1}}";
 
         private const string Serialized =
             "{\"type_i\":3,\"price_d\":2.1,\"id\":\"800eb4bc-b196-45f1-af36-78dcbb4cc388\",\"name_s\":\"name\",\"createdDate_dt\":\"2023-04-22T12:00:00Z\"}";

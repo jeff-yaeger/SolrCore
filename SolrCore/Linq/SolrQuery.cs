@@ -124,41 +124,30 @@ namespace SolrCore.Linq
             return Copy(ignoreDefaultQueries: true);
         }
 
-        public SolrQuery<TKey, TEntity> FacetBy<TValue>(Expression<Func<TEntity, TValue>> field, int limit = 10, string? excludeTag = null)
+        public SolrQuery<TKey, TEntity> FacetBy<TValue>(Expression<Func<TEntity, TValue>> field, int limit = 10, string? excludeTag = null, Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets = null)
         {
-            ArgumentNullException.ThrowIfNull(field);
-            var fieldName = FieldPath.GetFieldName(field);
-            return Facet(new TermsFacet(fieldName, fieldName, limit) { ExcludeTag = excludeTag });
+            return Facet(FacetBuilder<TEntity>.CreateTermsFacet(field, limit, excludeTag, subFacets));
         }
 
-        public SolrQuery<TKey, TEntity> FacetByRange<TValue>(Expression<Func<TEntity, TValue>> field, double start, double end, double gap, string? excludeTag = null)
+        public SolrQuery<TKey, TEntity> FacetByRange<TValue>(Expression<Func<TEntity, TValue>> field, double start, double end, double gap, string? excludeTag = null, Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets = null)
         {
-            ArgumentNullException.ThrowIfNull(field);
-            var fieldName = FieldPath.GetFieldName(field);
-            return Facet(new RangeFacet(fieldName, fieldName, start, end, gap) { ExcludeTag = excludeTag });
+            return Facet(FacetBuilder<TEntity>.CreateRangeFacet(field, start, end, gap, excludeTag, subFacets));
         }
 
-        public SolrQuery<TKey, TEntity> FacetByRange<TValue>(Expression<Func<TEntity, TValue>> field, DateTime start, DateTime end, string gap, string? excludeTag = null)
+        public SolrQuery<TKey, TEntity> FacetByRange<TValue>(Expression<Func<TEntity, TValue>> field, DateTime start, DateTime end, string gap, string? excludeTag = null, Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets = null)
         {
-            ArgumentNullException.ThrowIfNull(field);
-            var fieldName = FieldPath.GetFieldName(field);
-            return Facet(new RangeFacet(fieldName, fieldName, start, end, gap) { ExcludeTag = excludeTag });
+            return Facet(FacetBuilder<TEntity>.CreateRangeFacet(field, start, end, gap, excludeTag, subFacets));
         }
 
-        public SolrQuery<TKey, TEntity> FacetByQuery(string name, Expression<Func<TEntity, bool>> predicate, string? excludeTag = null)
+        public SolrQuery<TKey, TEntity> FacetByQuery(string name, Expression<Func<TEntity, bool>> predicate, string? excludeTag = null, Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets = null)
         {
-            ArgumentNullException.ThrowIfNull(predicate);
-            return Facet(new QueryFacet(name, PredicateTranslator.Translate(predicate)) { ExcludeTag = excludeTag });
+            return Facet(FacetBuilder<TEntity>.CreateQueryFacet(name, predicate, excludeTag, subFacets));
         }
 
         public SolrQuery<TKey, TEntity> Facet(Facet facet)
         {
             ArgumentNullException.ThrowIfNull(facet);
-            if (_facets.Any(existing => existing.Name == facet.Name))
-            {
-                throw new ArgumentException($"The query already has a facet named {facet.Name}. Facets on the same field need different names, so use new {nameof(TermsFacet)}, {nameof(RangeFacet)} or {nameof(QueryFacet)} with a name of your own.", nameof(facet));
-            }
-
+            Facets.Facet.ThrowIfNamesRepeat([.. _facets, facet], nameof(facet));
             return Copy(facets: [.. _facets, facet]);
         }
 

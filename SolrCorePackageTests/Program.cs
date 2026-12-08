@@ -58,6 +58,9 @@ namespace SolrCorePackageTests
             var priceFacet = await items.Where(item => item.Name == name).Where(item => item.Price > 50, tag: "price").FacetBy(item => item.Price, excludeTag: "price").Take(0).ToResponseAsync();
             Expect(priceFacet.Response.NumFound == 0 && priceFacet.GetBuckets(item => item.Price).Single().Count == 1, "a facet to count the added item while ignoring the tagged price filter");
 
+            var nameFacet = await items.Where(item => item.Name == name).FacetBy(item => item.Name, subFacets: byName => byName.FacetBy(item => item.Price)).Take(0).ToResponseAsync();
+            Expect(nameFacet.GetBuckets(item => item.Name).Single().Facets.GetBuckets("Price").Single().Count == 1, "a facet inside a facet bucket");
+
             var groups = await items.Where(item => item.Name == name).GroupBy(item => item.Price).ToListAsync();
             Expect(groups.Single().DocList.NumFound == 1, "grouping to put the added item in one group");
 

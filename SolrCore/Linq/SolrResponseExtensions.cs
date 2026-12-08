@@ -13,7 +13,7 @@ namespace SolrCore.Linq
         {
             ArgumentNullException.ThrowIfNull(response);
             ArgumentNullException.ThrowIfNull(field);
-            return response.Facets.GetBuckets(FieldPath.GetFieldName(field));
+            return response.Facets.GetBuckets(FieldPath.GetPropertyName(field));
         }
 
         public static IReadOnlyList<string> GetSnippets<TEntity, TValue>(this SolrResponse<TEntity> response, object id, Expression<Func<TEntity, TValue>> field)
