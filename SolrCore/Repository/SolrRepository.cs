@@ -131,7 +131,8 @@ namespace SolrCore.Repository
                 return;
             }
 
-            await PostDeleteQueryAsync(query.Render(CreateBuilder()), commit, cancellationToken).ConfigureAwait(false);
+            var deleteQuery = NestedDocuments<TDelete>.CanExist ? new DeleteWithChildrenQuery(query) : query;
+            await PostDeleteQueryAsync(deleteQuery.Render(CreateBuilder()), commit, cancellationToken).ConfigureAwait(false);
         }
 
         public async Task DeleteAllAsync<TDelete>(SolrCommit? commit = null, CancellationToken cancellationToken = default) where TDelete : class, ISolrDocument<TKey>, new()

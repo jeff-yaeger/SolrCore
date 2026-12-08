@@ -144,6 +144,11 @@ namespace SolrCore.Linq
             return Facet(FacetBuilder<TEntity>.CreateQueryFacet(name, predicate, excludeTag, subFacets));
         }
 
+        public SolrQuery<TKey, TEntity> FacetStat<TValue>(Expression<Func<TEntity, TValue>> field, FacetStatistic statistic, string? name = null, string? excludeTag = null)
+        {
+            return Facet(FacetBuilder<TEntity>.CreateStatFacet(field, statistic, name, excludeTag));
+        }
+
         public SolrQuery<TKey, TEntity> Facet(Facet facet)
         {
             ArgumentNullException.ThrowIfNull(facet);
@@ -162,6 +167,30 @@ namespace SolrCore.Linq
         {
             ArgumentNullException.ThrowIfNull(field);
             return new SolrGroupQuery<TKey, TEntity>(this, FieldPath.GetFieldName(field), perGroup);
+        }
+
+        internal ISolrRepository<TKey, TEntity> Repository
+        {
+            get
+            {
+                return _repository;
+            }
+        }
+
+        internal Query GetDeleteQuery()
+        {
+            if (_start.HasValue || _rows.HasValue)
+            {
+                throw new InvalidOperationException("Skip and Take can't be used with DeleteAsync, because Solr deletes every match. Narrow the matches with Where instead.");
+            }
+
+            var clauses = _searches.Concat(_filters.SelectMany(filter => filter.FilterQueries)).ToArray();
+            if (clauses.Length == 0)
+            {
+                throw new InvalidOperationException("DeleteAsync needs a Where or Search, so a query can't delete every document by accident. To delete every document, use DeleteAllAsync.");
+            }
+
+            return new AndOperator(clauses);
         }
 
         public QueryBuilder ToQueryBuilder()

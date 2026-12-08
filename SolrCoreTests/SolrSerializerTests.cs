@@ -13,6 +13,12 @@ namespace SolrCoreTests
         private const string FacetsWrittenBack =
             "{\"count\":3,\"brand_s\":{\"buckets\":[{\"val\":\"Trek\",\"count\":2,\"color_s\":{\"buckets\":[{\"val\":\"Red\",\"count\":2}]}},{\"val\":\"5\",\"count\":1}]},\"cheap\":{\"count\":1,\"brand_s\":{\"buckets\":[{\"val\":\"Trek\",\"count\":1}]}}}";
 
+        private const string StatResponse =
+            "{\"facets\":{\"count\":3,\"AveragePrice\":15.25,\"AveragePrice.valueCount\":2,\"firstDate\":\"2026-01-01T00:00:00Z\",\"MinimumPrice\":{\"count\":3,\"MinimumPrice\":1.5},\"brand_s\":{\"buckets\":[{\"val\":\"Trek\",\"count\":1,\"AveragePrice\":0.0,\"AveragePrice.valueCount\":0,\"total\":5}]}}}";
+
+        private const string StatsWrittenBack =
+            "{\"count\":3,\"brand_s\":{\"buckets\":[{\"val\":\"Trek\",\"count\":1,\"AveragePrice\":0.0,\"AveragePrice.valueCount\":0,\"total\":5}]},\"AveragePrice\":15.25,\"AveragePrice.valueCount\":2,\"firstDate\":\"2026-01-01T00:00:00Z\",\"MinimumPrice\":{\"count\":3,\"MinimumPrice\":1.5}}";
+
         private const string Serialized =
             "{\"type_i\":3,\"price_d\":2.1,\"id\":\"800eb4bc-b196-45f1-af36-78dcbb4cc388\",\"name_s\":\"name\",\"createdDate_dt\":\"2023-04-22T12:00:00Z\"}";
 
@@ -159,6 +165,28 @@ namespace SolrCoreTests
                 Assert.That(cheap.GetBuckets("brand_s"), Is.EqualTo(new[] { new FacetBucket("Trek", 1) }));
                 Assert.That(response.Facets.GetFacets("missing").Count, Is.Zero);
                 Assert.That(response.Facets.GetBuckets("brand_s")[1].Facets.GetBuckets("color_s"), Is.Empty);
+            });
+        }
+
+        [Test]
+        public void Deserialize_WhenTheFacetsHaveStats_ReadsThemAndWritesThemBack()
+        {
+            var facets = _serializer.Deserialize<SolrResponse<Item>>(StatResponse)!.Facets;
+
+            var trek = facets.GetBuckets("brand_s").Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(facets.GetStat("AveragePrice"), Is.EqualTo(15.25));
+                Assert.That(facets.GetStatText("AveragePrice"), Is.EqualTo("15.25"));
+                Assert.That(facets.GetStat("MinimumPrice"), Is.EqualTo(1.5));
+                Assert.That(facets.GetStatText("firstDate"), Is.EqualTo("2026-01-01T00:00:00Z"));
+                Assert.That(facets.GetStat("firstDate"), Is.Null);
+                Assert.That(facets.GetStat("missing"), Is.Null);
+                Assert.That(trek.Facets.GetStat("AveragePrice"), Is.Null);
+                Assert.That(trek.Facets.GetStat("total"), Is.EqualTo(5));
+                Assert.That(trek.Value, Is.EqualTo("Trek"));
+                Assert.That(_serializer.Serialize(facets), Is.EqualTo(StatsWrittenBack));
+                Assert.That(_serializer.Deserialize<FacetResults>(StatsWrittenBack), Is.EqualTo(facets));
             });
         }
 

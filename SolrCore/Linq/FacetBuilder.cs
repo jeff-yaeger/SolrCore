@@ -33,6 +33,11 @@ namespace SolrCore.Linq
             return Facet(CreateQueryFacet(name, predicate, excludeTag: null, subFacets));
         }
 
+        public FacetBuilder<TEntity> FacetStat<TValue>(Expression<Func<TEntity, TValue>> field, FacetStatistic statistic, string? name = null)
+        {
+            return Facet(CreateStatFacet(field, statistic, name, excludeTag: null));
+        }
+
         public FacetBuilder<TEntity> Facet(Facet facet)
         {
             ArgumentNullException.ThrowIfNull(facet);
@@ -79,6 +84,21 @@ namespace SolrCore.Linq
                 ExcludeTag = excludeTag,
                 SubFacets = Build(subFacets)
             };
+        }
+
+        internal static StatFacet CreateStatFacet<TValue>(Expression<Func<TEntity, TValue>> field, FacetStatistic statistic, string? name, string? excludeTag)
+        {
+            ArgumentNullException.ThrowIfNull(field);
+            return new StatFacet(name ?? GetStatName(field, statistic), statistic, FieldPath.GetFieldName(field))
+            {
+                ExcludeTag = excludeTag
+            };
+        }
+
+        // A stat is named after what it works out, like AveragePrice, so GetStat can find it from the same lambda and statistic.
+        internal static string GetStatName(LambdaExpression field, FacetStatistic statistic)
+        {
+            return $"{statistic}{FieldPath.GetPropertyName(field)}";
         }
 
         private static IReadOnlyList<Facet> Build(Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets)

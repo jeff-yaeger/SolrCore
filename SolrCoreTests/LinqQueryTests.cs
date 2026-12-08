@@ -20,6 +20,9 @@ namespace SolrCoreTests
         private const string ExpectedDateFacet =
             "json.facet={\"Created\":{\"type\":\"range\",\"field\":\"created_dt\",\"start\":\"2026-01-01T00:00:00Z\",\"end\":\"2027-01-01T00:00:00Z\",\"gap\":\"+1MONTH\"}}";
 
+        private const string ExpectedStats =
+            @"json.facet={""MinimumPrice"":{""type"":""query"",""q"":""*:*"",""domain"":{""excludeTags"":""price""},""facet"":{""MinimumPrice"":""min(price_d)""}},""Name"":{""type"":""terms"",""field"":""name_s"",""limit"":10,""refine"":true,""facet"":{""AveragePrice"":""avg(price_d)"",""AveragePrice.valueCount"":""countvals(price_d)"",""tagCount"":""unique(tags_ss)""}}}";
+
         private const string ExpectedSubFacets =
             @"json.facet={""Name"":{""type"":""terms"",""field"":""name_s"",""limit"":10,""refine"":true,""facet"":{""Price"":{""type"":""range"",""field"":""price_d"",""start"":0,""end"":100,""gap"":50},""cheap"":{""type"":""query"",""q"":""price_d:[* TO \""10\""}""}}}}";
 
@@ -480,6 +483,32 @@ namespace SolrCoreTests
                 .FacetByQuery("cheap", item => item.Price < 10));
 
             Assert.That(Render(query), Is.EqualTo($"?q=*:*&indent=false&{ExpectedSubFacets}"));
+        }
+
+        [Test]
+        public void FacetStat_WithAnExcludeTagAndInsideABucket_SendsTheStatsSolrCanRun()
+        {
+            var query = _items.Query()
+                .FacetStat(item => item.Price, FacetStatistic.Minimum, excludeTag: "price")
+                .FacetBy(item => item.Name, subFacets: name => name
+                    .FacetStat(item => item.Price, FacetStatistic.Average)
+                    .FacetStat(item => item.Tags, FacetStatistic.DistinctCount, name: "tagCount"));
+
+            Assert.That(Render(query), Is.EqualTo($"?q=*:*&indent=false&{ExpectedStats}"));
+        }
+
+        [Test]
+        public void FacetStat_InASpotSolrCantRun_ThrowsBeforeSending()
+        {
+            var withSubFacets = new StatFacet("total", FacetStatistic.Sum, "price_d") { SubFacets = new[] { new TermsFacet("names", "name_s") } };
+
+            Assert.Multiple(() =>
+            {
+                Assert.Throws<ArgumentOutOfRangeException>(() => new StatFacet("odd", (FacetStatistic)99, "price_d"));
+                Assert.Throws<ArgumentException>(() => new StatFacet("empty", FacetStatistic.Sum, string.Empty));
+                Assert.Throws<InvalidOperationException>(() => _items.Query().Facet(withSubFacets).ToQueryBuilder().Render(new Builder()));
+                Assert.Throws<ArgumentException>(() => _items.Query().FacetStat(item => item.Price, FacetStatistic.Sum).FacetStat(item => item.Price, FacetStatistic.Sum));
+            });
         }
 
         [Test]

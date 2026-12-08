@@ -4,6 +4,7 @@ namespace SolrCoreIntegrationTests
     using System.Net.Http.Headers;
     using System.Text;
     using Microsoft.Extensions.DependencyInjection;
+    using Microsoft.Extensions.Diagnostics.HealthChecks;
     using Models;
     using SolrCore;
     using SolrCore.Query;
@@ -59,11 +60,28 @@ namespace SolrCoreIntegrationTests
             Assert.That(exception?.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
         }
 
+        [TestCase(true, HealthStatus.Healthy)]
+        [TestCase(false, HealthStatus.Unhealthy)]
+        public async Task AddHealthCheck_WithAndWithoutCredentials_ReportsWhetherSolrLetsSolrCoreIn(bool withCredentials, HealthStatus expected)
+        {
+            using var provider = CreateServices(withCredentials ? UserName : null, Password);
+
+            var report = await provider.GetRequiredService<HealthCheckService>().CheckHealthAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(report.Entries["solr"].Status, Is.EqualTo(expected));
+                Assert.That(report.Entries["solr"].Description, withCredentials ? Does.Not.Contain("401") : Does.Contain("401"));
+            });
+        }
+
         private static ServiceProvider CreateServices(string? userName = null, string? password = null)
         {
             var services = new ServiceCollection();
+            services.AddLogging();
             var solr = services.AddSolrCore(options => options.BaseAddress = Address)
-                .AddSolrRepository<string, Product>(SolrServer.CoreName);
+                .AddSolrRepository<string, Product>(SolrServer.CoreName)
+                .AddHealthCheck();
 
             if (userName != null)
             {

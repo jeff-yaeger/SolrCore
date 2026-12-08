@@ -4,11 +4,21 @@ namespace SolrCore.Linq
     using System.Collections.Generic;
     using System.Linq.Expressions;
     using System.Threading;
+    using System.Threading.Tasks;
+    using Models;
     using Repository;
     using SolrCore.QueryBuilder;
 
     public static class SolrQueryExtensions
     {
+        // DeleteAsync is an extension because the repository can only delete types it can create, which SolrQuery itself doesn't require.
+        public static async Task DeleteAsync<TKey, TEntity>(this SolrQuery<TKey, TEntity> query, SolrCommit? commit = null, CancellationToken cancellationToken = default)
+            where TEntity : class, ISolrDocument<TKey>, new() where TKey : IEquatable<TKey>
+        {
+            ArgumentNullException.ThrowIfNull(query);
+            await query.Repository.DeleteAsync<TEntity>(query.GetDeleteQuery(), commit, cancellationToken).ConfigureAwait(false);
+        }
+
         public static SolrQuery<TKey, TEntity> Query<TKey, TEntity>(this ISolrRepository<TKey, TEntity> repository)
             where TEntity : class where TKey : IEquatable<TKey>
         {

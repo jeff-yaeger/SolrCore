@@ -1,11 +1,15 @@
 namespace SolrCore
 {
     using System;
+    using System.Collections.Generic;
     using System.Linq;
+    using System.Net.Http;
     using Connection;
+    using HealthChecks;
     using Interceptors;
     using Microsoft.Extensions.DependencyInjection;
     using Microsoft.Extensions.DependencyInjection.Extensions;
+    using Microsoft.Extensions.Diagnostics.HealthChecks;
     using Repository;
     using Serializer;
 
@@ -13,6 +17,7 @@ namespace SolrCore
     {
         public const string DefaultServerName = "Default";
 
+        private readonly List<string> _coreNames = new List<string>();
         private readonly int _serverDefaultRows;
 
         internal SolrCoreBuilder(IServiceCollection services, string serverName, IHttpClientBuilder httpClient, int serverDefaultRows)
@@ -63,6 +68,21 @@ namespace SolrCore
             return this;
         }
 
+        // The check pings every core registered on this server, including ones added after this call, through the same HttpClient the repositories use.
+        public SolrCoreBuilder AddHealthCheck(string? name = null, HealthStatus? failureStatus = null, IEnumerable<string>? tags = null, TimeSpan? timeout = null)
+        {
+            var checkName = name ?? (ServerName == DefaultServerName ? "solr" : $"solr-{ServerName}");
+            var httpClientName = HttpClient.Name;
+            var coreNames = _coreNames;
+            Services.AddHealthChecks().Add(new HealthCheckRegistration(
+                checkName,
+                provider => new SolrHealthCheck(provider.GetRequiredService<IHttpClientFactory>(), httpClientName, coreNames),
+                failureStatus,
+                tags,
+                timeout));
+            return this;
+        }
+
         public SolrCoreBuilder UseSerializer<TSerializer>() where TSerializer : class, ISolrSerializer
         {
             Services.Replace(ServiceDescriptor.Singleton<ISolrSerializer, TSerializer>());
@@ -97,6 +117,7 @@ namespace SolrCore
             }
 
             options.DefaultRows ??= _serverDefaultRows;
+            _coreNames.Add(options.CoreName);
             return options;
         }
 

@@ -20,6 +20,14 @@ namespace SolrCore.QueryBuilder
             }
         }
 
+        internal IReadOnlyList<IQuery> FilterQueries
+        {
+            get
+            {
+                return _queries;
+            }
+        }
+
         public override string Render(Builder dto)
         {
             return Render(Build, dto);
