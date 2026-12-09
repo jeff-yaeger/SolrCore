@@ -71,7 +71,7 @@ namespace SolrCoreIntegrationTests
             for (var index = 0; index < SortCount; index++)
             {
                 var sort = Keys.OrderBy(_ => random.Next()).Take(random.Next(1, 4)).Select(key => new SortKey(key, random.Next(2) == 0)).ToArray();
-                yield return new TestCaseData((object)sort).SetArgDisplayNames($"{index}: {string.Join(", ", sort)}");
+                yield return new TestCaseData((object)sort).SetArgDisplayNames($"{index}: {string.Join(", ", sort.Select(key => key.ToString()))}");
             }
         }
 
