@@ -338,6 +338,7 @@ var similar = await _items
 ```
 
 - The best matches come first, and the document you passed isn't in the results.
+- **On SolrCloud, the order is less reliable.** Each shard scores its documents with its own word counts, so a good match on one shard can rank below a weaker one on another. In testing, the closest match came first in only about half of the runs. Which documents come back doesn't change.
 - Where filters and soft deletes still apply.
 - Pass one or more text properties to compare.
 - An id that no document has throws a SolrException.

@@ -37,7 +37,12 @@ namespace SolrCoreIntegrationTests
 
             Assert.Multiple(() =>
             {
-                Assert.That(products.First().Name, Is.EqualTo("Blue"));
+                // On SolrCloud, each shard scores with its own word counts, so the order across shards isn't reliable.
+                if (!SolrServer.IsSolrCloud)
+                {
+                    Assert.That(products.First().Name, Is.EqualTo("Blue"));
+                }
+
                 Assert.That(products.Select(product => product.Name), Is.EquivalentTo(new[] { "Blue", "Road", "Basket" }));
             });
         }
