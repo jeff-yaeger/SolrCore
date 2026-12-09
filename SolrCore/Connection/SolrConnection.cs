@@ -13,7 +13,7 @@ namespace SolrCore.Connection
     using Microsoft.Extensions.Logging;
     using Microsoft.Extensions.Logging.Abstractions;
 
-    /// <summary>The <see cref="ISolrConnection"/> that <c>AddSolrCore</c> registers. Requests are logged at Debug.</summary>
+    /// <summary>The <see cref="ISolrConnection"/> that <c>AddSolrCore</c> registers. Requests are logged at Debug and traced under <see cref="SolrCoreTracing.ActivitySourceName"/>.</summary>
     public class SolrConnection : ISolrConnection
     {
         private const int MaximumErrorLength = 1000;
@@ -49,9 +49,20 @@ namespace SolrCore.Connection
             var requestPath = $"solr/{coreName}/update{commit.ToQueryString()}";
             _logger.LogDebug("Posting to Solr {RequestPath}: {Body}", requestPath, body);
 
-            using var content = new StringContent(body, Encoding.UTF8, "application/json");
-            using var response = await GetClient().PostAsync(requestPath, content, cancellationToken).ConfigureAwait(false);
-            await ThrowIfFailedAsync(response, requestPath, cancellationToken).ConfigureAwait(false);
+            var client = GetClient();
+            using var activity = SolrActivities.Start("update", coreName, client.BaseAddress);
+            try
+            {
+                using var content = new StringContent(body, Encoding.UTF8, "application/json");
+                using var response = await client.PostAsync(requestPath, content, cancellationToken).ConfigureAwait(false);
+                SolrActivities.SetStatusCode(activity, response.StatusCode);
+                await ThrowIfFailedAsync(response, requestPath, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                SolrActivities.SetError(activity, exception);
+                throw;
+            }
         }
 
         /// <inheritdoc />
@@ -67,16 +78,27 @@ namespace SolrCore.Connection
                 _logger.LogDebug("Querying Solr {RequestPath}: {Parameters}", requestPath, readableParameters);
             }
 
-            using var content = new FormUrlEncodedContent(parameters);
-            using var response = await GetClient().PostAsync(requestPath, content, cancellationToken).ConfigureAwait(false);
-            await ThrowIfFailedAsync(response, requestPath, cancellationToken).ConfigureAwait(false);
-            var responseContent = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            if (!LooksLikeJson(responseContent))
+            var client = GetClient();
+            using var activity = SolrActivities.Start("select", coreName, client.BaseAddress);
+            try
             {
-                throw new SolrException(response.StatusCode, requestPath, $"The response was not JSON: {ReadSolrErrorMessage(responseContent, response.ReasonPhrase)}");
-            }
+                using var content = new FormUrlEncodedContent(parameters);
+                using var response = await client.PostAsync(requestPath, content, cancellationToken).ConfigureAwait(false);
+                SolrActivities.SetStatusCode(activity, response.StatusCode);
+                await ThrowIfFailedAsync(response, requestPath, cancellationToken).ConfigureAwait(false);
+                var responseContent = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                if (!LooksLikeJson(responseContent))
+                {
+                    throw new SolrException(response.StatusCode, requestPath, $"The response was not JSON: {ReadSolrErrorMessage(responseContent, response.ReasonPhrase)}");
+                }
 
-            return responseContent;
+                return responseContent;
+            }
+            catch (Exception exception)
+            {
+                SolrActivities.SetError(activity, exception);
+                throw;
+            }
         }
 
         private static bool LooksLikeJson(string content)

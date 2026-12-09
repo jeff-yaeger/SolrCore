@@ -325,6 +325,25 @@ var similar = await _items
 - **On SolrCloud, each shard returns its own topK**, so you can get up to topK × shards results. In testing, topK 1 on 2 shards returned 2. Add `.Take(topK)` to get exactly topK.
 - With QueryBuilder, use `new Knn(nameof(Item.Embedding), queryEmbedding, topK: 10)` as the main query.
 
+### More like this
+
+SearchSimilar finds the documents that share the most words with one document, for "similar products" on a product page. It works on the text you already store, so you don't need embeddings or a schema change.
+
+```csharp
+var similar = await _items
+    .Where(item => item.Active)
+    .SearchSimilar(id, item => item.Name, item => item.Description)
+    .Take(5)
+    .ToListAsync();
+```
+
+- The best matches come first, and the document you passed isn't in the results.
+- Where filters and soft deletes still apply.
+- Pass one or more text properties to compare.
+- An id that no document has throws a SolrException.
+- SearchSimilar uses every word, even one that appears once. Solr's own defaults skip words that appear less than twice in the document or in fewer than 5 documents, which usually finds nothing in short text. To change them, use the MoreLikeThis query: `.Search(new MoreLikeThis(id, new[] { nameof(Item.Description) }, minimumTermFrequency: 2, minimumDocumentFrequency: 5))`.
+- With QueryBuilder, use the same MoreLikeThis query as the main query.
+
 ### Highlighting
 
 Highlighting returns short snippets of the text with the search words marked, for showing under each result.
@@ -652,6 +671,17 @@ var parts = await _items.GetAsync<Part>(cheapPartsOfOneItem, ignoreDefaultQuerie
   - It pings every core registered on that server, using the same HttpClient, so the login and retry settings apply.
   - Without cores it checks that the server answers.
   - It's named "solr", or "solr-{server name}" for a named server. Pass a name, a failure status like HealthStatus.Degraded, tags or a timeout to change that.
+- **Tracing.** SolrCore records a span for each request to Solr. Add its source to OpenTelemetry, from the OpenTelemetry.Extensions.Hosting package:
+
+  ```csharp
+  builder.Services.AddOpenTelemetry()
+      .WithTracing(tracing => tracing.AddSource(SolrCoreTracing.ActivitySourceName));
+  ```
+
+  - Spans are named like `select items` or `update items`, with the core, the operation, the server and Solr's status code as tags.
+  - A failed request marks the span as an error.
+  - The query and the documents aren't recorded, because they can hold user data. A Solr error records only its status code, because Solr's message can repeat the query.
+  - The HttpClient's own spans show up under SolrCore's when you add HttpClient tracing too.
 - **Your own serializer or write hook.** Use `.UseSerializer<T>()` and `.UseWriteInterceptor<T>()`.
 - **Created and updated values.** The Ebasoft.SolrCore.EntityDefaults add-on runs an EbaSoft.EntityDefaults entity setter before every write: `.AddEntityDefaults<EntitySetter>()`.
 - **Overwrite protection.** If you want SolrCore to give new documents an id that isn't already in Solr, implement ISolrId and set UseOverwriteProtection = true on the repository. It costs an extra query for every 500 documents you add, so it's off by default.
@@ -666,11 +696,13 @@ Supported now:
 - Highlighting
 - Grouping
 - Vector search
+- More like this
 - Going through every result with cursor paging
 - Nested documents and ParentWhich queries
 - Several cores and several Solr servers in one app
 - Solr 9 and Solr 10, standalone or SolrCloud
 - Basic authentication
+- Health checks and OpenTelemetry tracing
 
 ## How SolrCore was built
 

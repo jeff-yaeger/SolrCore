@@ -689,6 +689,35 @@ namespace SolrCoreTests
             Assert.That(Render(query), Is.EqualTo("?fq=active_b:true&q={!knn f=tags_ss topK=3 v='[1,0.5,-0.25]'}&indent=false"));
         }
 
+        [Test]
+        public void SearchSimilar_WhenCalled_SendsAnMltQueryWithTheIdInV()
+        {
+            var query = _items.Where(item => item.Active).SearchSimilar(@"it's a\b", item => item.Name, item => item.Tags);
+
+            Assert.That(Render(query), Is.EqualTo(@"?fq=active_b:true&q={!mlt qf=name_s,tags_ss mintf=1 mindf=1 v='it\'s a\\b'}&indent=false"));
+        }
+
+        [Test]
+        public void MoreLikeThis_WithSettings_SendsThemAndTranslatesPropertyNames()
+        {
+            var query = new QueryBuilder(new Q(new MoreLikeThis(42, new[] { nameof(Item.Name), "description_t" }, minimumTermFrequency: 2, minimumDocumentFrequency: 3)));
+
+            Assert.That(query.Render(new Builder(new Dictionary<string, string> { [nameof(Item.Name)] = "name_s" })), Is.EqualTo("?q={!mlt qf=name_s,description_t mintf=2 mindf=3 v='42'}&indent=false"));
+        }
+
+        [Test]
+        public void SearchSimilar_WithNoProperties_ThrowsArgumentException()
+        {
+            Assert.Throws<ArgumentException>(() => _items.SearchSimilar("1"));
+        }
+
+        [TestCase(0, 1)]
+        [TestCase(1, 0)]
+        public void MoreLikeThis_WithAFrequencyBelowOne_ThrowsArgumentOutOfRangeException(int minimumTermFrequency, int minimumDocumentFrequency)
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => new MoreLikeThis("1", new[] { "description_t" }, minimumTermFrequency, minimumDocumentFrequency));
+        }
+
         [TestCase(new float[0])]
         [TestCase(new[] { 1f, float.NaN })]
         [TestCase(new[] { float.PositiveInfinity })]

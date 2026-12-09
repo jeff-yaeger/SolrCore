@@ -111,6 +111,20 @@ namespace SolrCore.Linq
             return Search(new Knn(FieldPath.GetFieldName(field), vector, topK));
         }
 
+        /// <summary>
+        /// Finds the documents most like one document, by the words they share in text properties. The document itself isn't returned,
+        /// and the best matches come first. For more settings, pass a <see cref="MoreLikeThis"/> query to Search.
+        /// </summary>
+        /// <param name="id">The id of the document to compare with. Solr returns an error, thrown as <see cref="SolrException"/>, when no document has it.</param>
+        /// <param name="fields">The text properties to compare, like <c>item =&gt; item.Description</c>.</param>
+        /// <returns>A new query. This one isn't changed.</returns>
+        /// <exception cref="ArgumentException">There are no properties.</exception>
+        public SolrQuery<TKey, TEntity> SearchSimilar(TKey id, params Expression<Func<TEntity, object?>>[] fields)
+        {
+            ArgumentNullException.ThrowIfNull(fields);
+            return Search(new MoreLikeThis(id, fields.Select(field => FieldPath.GetFieldName(field))));
+        }
+
         /// <summary>Sorts by a property, lowest first, replacing any earlier sort. Documents without a value come first, the way C# sorts null.</summary>
         /// <typeparam name="TValue">The type of the property.</typeparam>
         /// <param name="field">The property, like <c>item =&gt; item.Price</c>.</param>

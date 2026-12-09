@@ -110,6 +110,20 @@ namespace SolrCore.Linq
             return repository.Query().SearchNearest(field, vector, topK);
         }
 
+        /// <summary>Starts a LINQ search for the documents most like one document, by the words they share in text properties. The document itself isn't returned.</summary>
+        /// <typeparam name="TKey">The type of the document id.</typeparam>
+        /// <typeparam name="TEntity">The document class.</typeparam>
+        /// <param name="repository">The repository to search.</param>
+        /// <param name="id">The id of the document to compare with. Solr returns an error, thrown as <see cref="SolrException"/>, when no document has it.</param>
+        /// <param name="fields">The text properties to compare, like <c>item =&gt; item.Description</c>.</param>
+        /// <returns>A new query.</returns>
+        /// <exception cref="ArgumentException">There are no properties.</exception>
+        public static SolrQuery<TKey, TEntity> SearchSimilar<TKey, TEntity>(this ISolrRepository<TKey, TEntity> repository, TKey id, params Expression<Func<TEntity, object?>>[] fields)
+            where TEntity : class where TKey : IEquatable<TKey>
+        {
+            return repository.Query().SearchSimilar(id, fields);
+        }
+
         /// <summary>Starts a LINQ search that returns something made from each document.</summary>
         /// <typeparam name="TKey">The type of the document id.</typeparam>
         /// <typeparam name="TEntity">The document class.</typeparam>
