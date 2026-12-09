@@ -27,6 +27,7 @@ v11.3.0 -
 - Fixed searching for the values AND, OR or NOT, which Solr rejected with a 400 because it read them as operators. ByField and LINQ now escape them.
 - Fixed DateOnly properties throwing when read back from a Solr date field, and searches on DateOnly and TimeOnly finding nothing. A DateOnly is searched as midnight UTC.
 - Fixed saving NaN and infinity, which threw before anything was sent. They're now saved and read as the strings Solr uses, like "NaN".
+- Fixed reading a document with exactly one nested document, which threw a JsonException. Solr sends a single child as an object instead of a list. This affected QueryBuilder's Child as well as IncludeChildren.
 
 v11.2.1 -
 

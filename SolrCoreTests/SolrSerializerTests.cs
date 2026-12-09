@@ -243,6 +243,56 @@ namespace SolrCoreTests
             });
         }
 
+        [Test]
+        public void Deserialize_WhenSolrSendsOneChildAsAnObject_ReadsAListWithOneItem()
+        {
+            var result = _serializer.Deserialize<ParentSample>("{\"list\":{\"id\":\"a\"},\"array\":{\"id\":\"b\"},\"readOnly\":{\"id\":\"c\"}}");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result?.List?.Select(child => child.Id), Is.EqualTo(new[] { "a" }));
+                Assert.That(result?.Array?.Select(child => child.Id), Is.EqualTo(new[] { "b" }));
+                Assert.That(result?.ReadOnly?.Select(child => child.Id), Is.EqualTo(new[] { "c" }));
+            });
+        }
+
+        [Test]
+        public void SerializeAndDeserialize_WhenChildrenAreAList_KeepTheList()
+        {
+            var json = "{\"list\":[{\"id\":\"a\"},{\"id\":\"b\"}],\"array\":[],\"names\":[\"x\"]}";
+
+            var result = _serializer.Deserialize<ParentSample>(json);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result?.List?.Select(child => child.Id), Is.EqualTo(new[] { "a", "b" }));
+                Assert.That(result?.Array, Is.Empty);
+                Assert.That(result?.ReadOnly, Is.Null);
+                Assert.That(_serializer.Serialize(result), Is.EqualTo(json));
+            });
+        }
+
+        public class ParentSample
+        {
+            [SolrFieldName("list")]
+            public List<ChildSample>? List { get; set; }
+
+            [SolrFieldName("array")]
+            public ChildSample[]? Array { get; set; }
+
+            [SolrFieldName("readOnly")]
+            public IReadOnlyList<ChildSample>? ReadOnly { get; set; }
+
+            [SolrFieldName("names")]
+            public List<string>? Names { get; set; }
+        }
+
+        public class ChildSample
+        {
+            [SolrFieldName("id")]
+            public string? Id { get; set; }
+        }
+
         public class DateSample
         {
             [SolrFieldName("day")]

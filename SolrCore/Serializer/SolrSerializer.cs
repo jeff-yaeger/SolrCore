@@ -23,7 +23,7 @@ namespace SolrCore.Serializer
             Converters = { new SolrUpdateConverter(), new SolrDateTimeConverter(), new SolrDateOnlyConverter() },
             TypeInfoResolver = new DefaultJsonTypeInfoResolver
             {
-                Modifiers = { ChangeToSolrName }
+                Modifiers = { ChangeToSolrName, ReadSingleChildAsList }
             }
         };
 
@@ -47,6 +47,14 @@ namespace SolrCore.Serializer
                 {
                     propertyInfo.Name = attribute.Name;
                 }
+            }
+        }
+
+        private static void ReadSingleChildAsList(JsonTypeInfo typeInfo)
+        {
+            foreach (var propertyInfo in typeInfo.Properties.Where(property => property.CustomConverter == null))
+            {
+                propertyInfo.CustomConverter = SingleChildListConverter.CreateFor(propertyInfo.PropertyType);
             }
         }
     }

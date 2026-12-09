@@ -23,7 +23,8 @@ namespace SolrCoreIntegrationTests
                 Parts = PartNames.Select((name, index) => new Part { Name = name, Price = index + 1 }).ToList()
             };
             var bell = new Product { Tag = _tag, Name = "Bell" };
-            await SolrServer.Products.AddRangeAsync(new[] { bike, bell }, SolrCommit.Hard);
+            var scooter = new Product { Tag = _tag, Name = "Scooter", Parts = new List<Part> { new Part { Name = "Deck", Price = 30 } } };
+            await SolrServer.Products.AddRangeAsync(new[] { bike, bell, scooter }, SolrCommit.Hard);
         }
 
         [Test]
@@ -51,6 +52,24 @@ namespace SolrCoreIntegrationTests
             {
                 Assert.That(cheap?.Parts?.Select(part => part.Name), Is.EqualTo(new[] { "Part 1", "Part 2", Apostrophe, Backslash }));
                 Assert.That(none?.Parts, Is.Null);
+            });
+        }
+
+        // Solr sends a single child as an object instead of a list.
+        [Test]
+        public async Task IncludeChildren_WhenOneChildComesBack_ReadsItAsAList()
+        {
+            var onePart = await Bike().IncludeChildren(product => product.Parts, part => part.Name == Apostrophe).FirstOrDefaultAsync();
+            var limitOne = await Bike().IncludeChildren(product => product.Parts, limit: 1).FirstOrDefaultAsync();
+            var scooter = await Tagged().Where(product => product.Name == "Scooter").IncludeChildren(product => product.Parts).FirstOrDefaultAsync();
+            var all = await Tagged().IncludeChildren(product => product.Parts).OrderBy(product => product.Name).ToListAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(onePart?.Parts?.Select(part => part.Name), Is.EqualTo(new[] { Apostrophe }));
+                Assert.That(limitOne?.Parts?.Select(part => part.Name), Is.EqualTo(new[] { "Part 1" }));
+                Assert.That(scooter?.Parts?.Select(part => (part.Name, part.Price)), Is.EqualTo(new[] { ("Deck", (double?)30) }));
+                Assert.That(all.Select(product => product.Parts?.Count ?? 0), Is.EqualTo(new[] { 0, PartNames.Length, 1 }));
             });
         }
 
