@@ -4,9 +4,21 @@ namespace SolrCoreTests
     using SolrCore.Facets;
     using SolrCore.Models;
     using SolrCore.Serializer;
+    using SolrCore.SpellChecking;
 
     public class SolrSerializerTests
     {
+        private const string SpellCheckResponse =
+            @"{""response"":{""numFound"":0,""start"":0,""docs"":[]},""spellcheck"":{""suggestions"":[""bkie"",{""numFound"":2,""startOffset"":0,""endOffset"":4,""suggestion"":[""bike"",""blue""]}],"
+            + @"""collations"":[""collation"",{""collationQuery"":""bike"",""hits"":2,""misspellingsAndCorrections"":[""bkie"",""bike""]}]}}";
+
+        private const string ExtendedSpellCheckAsAMap =
+            @"{""response"":{""numFound"":0,""start"":0,""docs"":[]},""spellcheck"":{""suggestions"":{""bkie"":{""numFound"":2,""startOffset"":0,""endOffset"":4,""origFreq"":0,""suggestion"":[{""word"":""bike"",""freq"":2},{""word"":""blue"",""freq"":1}]}},"
+            + @"""correctlySpelled"":false,""collations"":{""collation"":{""collationQuery"":""bike"",""hits"":2,""misspellingsAndCorrections"":{""bkie"":""bike""}}}}}";
+
+        private const string SpellCheckWrittenBack =
+            @"{""suggestions"":[""bkie"",{""numFound"":2,""suggestion"":[""bike"",""blue""]}],""collations"":[""collation"",{""collationQuery"":""bike"",""hits"":2}]}";
+
         private const string FacetResponse =
             "{\"facets\":{\"count\":3,\"brand_s\":{\"buckets\":[{\"val\":\"Trek\",\"count\":2,\"color_s\":{\"buckets\":[{\"val\":\"Red\",\"count\":2}]}},{\"val\":5,\"count\":1}]},\"cheap\":{\"count\":1,\"brand_s\":{\"buckets\":[{\"val\":\"Trek\",\"count\":1}]}}}}";
 
@@ -142,6 +154,45 @@ namespace SolrCoreTests
             var result = _serializer.Serialize(update);
 
             Assert.That(result, Is.EqualTo("{\"description_s\":{\"set\":null},\"id\":\"1\"}"));
+        }
+
+        [Test]
+        public void Deserialize_WithSpellCheckResults_ReadsTheSuggestionsAndCorrectionsAndWritesThemBack()
+        {
+            var spellCheck = _serializer.Deserialize<SolrResponse<Item>>(SpellCheckResponse)!.SpellCheck;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(spellCheck.Corrections, Is.EqualTo(new[] { new SpellingCorrection("bike", 2) }));
+                Assert.That(spellCheck.Suggestions.Single().Word, Is.EqualTo("bkie"));
+                Assert.That(spellCheck.Suggestions.Single().Alternatives, Is.EqualTo(new[] { "bike", "blue" }));
+                Assert.That(_serializer.Serialize(spellCheck), Is.EqualTo(SpellCheckWrittenBack));
+            });
+        }
+
+        [Test]
+        public void Deserialize_WithExtendedSpellCheckResultsAsAMap_ReadsTheSameResults()
+        {
+            var spellCheck = _serializer.Deserialize<SolrResponse<Item>>(ExtendedSpellCheckAsAMap)!.SpellCheck;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(spellCheck.Corrections, Is.EqualTo(new[] { new SpellingCorrection("bike", 2) }));
+                Assert.That(spellCheck.Suggestions.Single().Word, Is.EqualTo("bkie"));
+                Assert.That(spellCheck.Suggestions.Single().Alternatives, Is.EqualTo(new[] { "bike", "blue" }));
+            });
+        }
+
+        [Test]
+        public void Deserialize_WithoutSpellCheck_ReturnsEmptyResults()
+        {
+            var spellCheck = _serializer.Deserialize<SolrResponse<Item>>(FacetResponse)!.SpellCheck;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(spellCheck.Suggestions, Is.Empty);
+                Assert.That(spellCheck.Corrections, Is.Empty);
+            });
         }
 
         [Test]

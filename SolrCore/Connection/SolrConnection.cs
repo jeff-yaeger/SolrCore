@@ -17,6 +17,8 @@ namespace SolrCore.Connection
     public class SolrConnection : ISolrConnection
     {
         private const int MaximumErrorLength = 1000;
+        private const string SpellCheckSection = "\"spellcheck\":";
+        private const string SpellCheckTextParameter = "spellcheck.q";
         private static readonly Regex HtmlTitle = new Regex(@"<title>\s*(.*?)\s*</title>", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
         private static readonly Regex HtmlComments = new Regex("<!--.*?-->", RegexOptions.Singleline | RegexOptions.Compiled);
         private static readonly Regex HtmlTags = new Regex("<[^>]*>", RegexOptions.Compiled);
@@ -31,7 +33,7 @@ namespace SolrCore.Connection
         /// <summary>Creates a connection that sends requests through a named HttpClient.</summary>
         /// <param name="factory">Creates the HttpClient.</param>
         /// <param name="httpClientName">The name of the HttpClient to use.</param>
-        /// <param name="logger">Logs each request at Debug, and a warning for a QueryBuilder part that isn't a Solr parameter.</param>
+        /// <param name="logger">Logs each request at Debug, and a warning for a QueryBuilder part that isn't a Solr parameter or for a spell check the core isn't set up for.</param>
         /// <exception cref="ArgumentException"><paramref name="httpClientName"/> is empty.</exception>
         public SolrConnection(IHttpClientFactory factory, string httpClientName, ILogger<SolrConnection>? logger = null)
         {
@@ -96,6 +98,7 @@ namespace SolrCore.Connection
                     throw new SolrException(response.StatusCode, requestPath, $"The response was not JSON: {ReadSolrErrorMessage(responseContent, response.ReasonPhrase)}");
                 }
 
+                WarnIfSpellCheckIsMissing(parameters, responseContent, coreName);
                 return responseContent;
             }
             catch (Exception exception)
@@ -119,6 +122,21 @@ namespace SolrCore.Connection
                         start);
                 }
             }
+        }
+
+        // Solr skips spell check without an error when the handler doesn't run the spellcheck component. It also skips text without any words, like "!!!".
+        // Quotes inside values are escaped in JSON, so the section name with its quotes can only match a key.
+        private void WarnIfSpellCheckIsMissing(IReadOnlyList<KeyValuePair<string, string>> parameters, string responseContent, string coreName)
+        {
+            var spellCheckText = parameters.Where(parameter => parameter.Key == SpellCheckTextParameter).Select(parameter => parameter.Value).FirstOrDefault();
+            if (spellCheckText == null || !spellCheckText.Any(char.IsLetterOrDigit) || responseContent.Contains(SpellCheckSection, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _logger.LogWarning(
+                "Solr returned no spell check results, because the /select handler of {CoreName} doesn't run the spellcheck component. The Spell checking section of SolrCore's README shows how to add it.",
+                coreName);
         }
 
         private static bool LooksLikeJson(string content)

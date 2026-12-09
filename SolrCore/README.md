@@ -18,6 +18,7 @@ Changes:
 v11.3.0 -
 
 - Added More Like This: `_items.SearchSimilar(item.Id, item => item.Description).Take(5).ToListAsync()` finds the documents that share the most words with one document. QueryBuilder has the MoreLikeThis query.
+- Added spell checking: `.SpellCheck(searchText, item => item.Description)` in LINQ, or SpellCheck in QueryBuilder, returns corrections for what the user typed and suggestions for each misspelled word. Solr only returns a correction when a document has every word of it. It needs a one-time change to Solr's config, which the README shows.
 - Added tracing. Each request to Solr is a span under the "SolrCore" ActivitySource, `SolrCoreTracing.ActivitySourceName`, with OpenTelemetry's database tags. Queries and documents aren't recorded.
 - Added IncludeChildren to LINQ: `.IncludeChildren(item => item.Parts, part => part.Price < 20, limit: 5)` returns nested documents with each result, which LINQ couldn't do before. To sort or page the children, write it the way EF Core's Include works: `.IncludeChildren(item => item.Parts.OrderBy(part => part.Price).Take(5))`.
 - Added sorting and paging of children to QueryBuilder: `new Child(nameof(Item.Parts), new Sort<Part>(nameof(Part.Price)), new Limit(5))` inside FL returns each item's parts the way IncludeChildren does. A Child without a property name works as before.
@@ -31,6 +32,7 @@ v11.3.0 -
 - Fixed saving NaN and infinity, which threw before anything was sent. They're now saved and read as the strings Solr uses, like "NaN".
 - Fixed LINQ searches on enums saved by name finding nothing. A `[JsonConverter]` like JsonStringEnumConverter on the property or the enum type saves the name, but LINQ always searched for the number. LINQ now writes the value with that converter. Comparing such an enum with `<` or `>` now throws a NotSupportedException instead of sending a search that compares names as text.
 - Documented that ByField writes an enum by its name, so for enums saved as numbers, pass the number.
+- Fixed the README, which said `==` on a text field finds documents with every word. It finds documents with any of the words, and always has. To require each word, join them with `&&`.
 - Fixed reading a document with exactly one nested document, which threw a JsonException. Solr sends a single child as an object instead of a list. This affected QueryBuilder's Child as well as IncludeChildren.
 
 v11.2.0 -

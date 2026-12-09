@@ -5,6 +5,7 @@ namespace SolrCore.Models
     using System.Reflection;
     using Facets;
     using Grouping;
+    using SpellChecking;
 
     /// <summary>What Solr returned for a search.</summary>
     /// <typeparam name="T">The class each document is read into.</typeparam>
@@ -33,6 +34,13 @@ namespace SolrCore.Models
         /// <summary>Groups by Solr field name, when the search grouped its results. <see cref="GetGroups(string)"/> is easier to use.</summary>
         [SolrFieldName("grouped")]
         public Dictionary<string, GroupedField<T>> Grouped { get; set; } = new Dictionary<string, GroupedField<T>>();
+
+        /// <summary>
+        /// What Solr's spell check found, when the search asked for a <see cref="QueryBuilder.SpellCheck"/>. Empty when nothing is misspelled,
+        /// or when the core's /select handler doesn't run the spellcheck component.
+        /// </summary>
+        [SolrFieldName("spellcheck")]
+        public SpellCheckResults SpellCheck { get; set; } = new SpellCheckResults();
 
         /// <summary>Finds the groups for a field.</summary>
         /// <param name="fieldName">The property name, or the Solr field name.</param>

@@ -36,14 +36,15 @@ namespace SolrCore.Linq
         private readonly int? _rows;
         private readonly Query[] _searches;
         private readonly SortField[] _sortFields;
+        private readonly SpellCheck? _spellCheck;
         private readonly int? _start;
 
         internal SolrQuery(ISolrRepository<TKey, TEntity> repository)
-            : this(repository, Array.Empty<FQ>(), Array.Empty<Query>(), Array.Empty<SortField>(), Array.Empty<Facet>(), Array.Empty<HighlightField>(), Array.Empty<ChildDocuments>(), start: null, rows: null, ignoreDefaultQueries: false)
+            : this(repository, Array.Empty<FQ>(), Array.Empty<Query>(), Array.Empty<SortField>(), Array.Empty<Facet>(), Array.Empty<HighlightField>(), Array.Empty<ChildDocuments>(), spellCheck: null, start: null, rows: null, ignoreDefaultQueries: false)
         {
         }
 
-        private SolrQuery(ISolrRepository<TKey, TEntity> repository, FQ[] filters, Query[] searches, SortField[] sortFields, Facet[] facets, HighlightField[] highlights, ChildDocuments[] children, int? start, int? rows, bool ignoreDefaultQueries)
+        private SolrQuery(ISolrRepository<TKey, TEntity> repository, FQ[] filters, Query[] searches, SortField[] sortFields, Facet[] facets, HighlightField[] highlights, ChildDocuments[] children, SpellCheck? spellCheck, int? start, int? rows, bool ignoreDefaultQueries)
         {
             ArgumentNullException.ThrowIfNull(repository);
             _repository = repository;
@@ -53,6 +54,7 @@ namespace SolrCore.Linq
             _facets = facets;
             _highlights = highlights;
             _children = children;
+            _spellCheck = spellCheck;
             _start = start;
             _rows = rows;
             _ignoreDefaultQueries = ignoreDefaultQueries;
@@ -315,6 +317,32 @@ namespace SolrCore.Linq
         }
 
         /// <summary>
+        /// Checks the spelling of what the user typed, for a "did you mean" link. Read the results from <c>SpellCheck</c> on <see cref="ToResponseAsync"/>'s response.
+        /// Solr's spellcheck component has to be added to the core's /select handler first, as the README shows. Replaces an earlier spell check.
+        /// </summary>
+        /// <param name="text">What the user typed. Empty text checks nothing.</param>
+        /// <param name="fields">
+        /// The properties the text is searched in, like <c>item =&gt; item.Name</c>. Solr runs each corrected text against them, with the query's Where filters,
+        /// and only returns the corrections that find a document with every word.
+        /// </param>
+        /// <returns>A new query. This one isn't changed.</returns>
+        /// <exception cref="ArgumentException">There are no properties.</exception>
+        public SolrQuery<TKey, TEntity> SpellCheck(string text, params Expression<Func<TEntity, object?>>[] fields)
+        {
+            ArgumentNullException.ThrowIfNull(fields);
+            return SpellCheck(new SpellCheck(text, fields.Select(field => FieldPath.GetFieldName(field))));
+        }
+
+        /// <summary>Checks spelling with a <see cref="SolrCore.QueryBuilder.SpellCheck"/>, to change how many corrections and suggestions come back. Replaces an earlier spell check.</summary>
+        /// <param name="spellCheck">The spell check.</param>
+        /// <returns>A new query. This one isn't changed.</returns>
+        public SolrQuery<TKey, TEntity> SpellCheck(SpellCheck spellCheck)
+        {
+            ArgumentNullException.ThrowIfNull(spellCheck);
+            return Copy(spellCheck: spellCheck);
+        }
+
+        /// <summary>
         /// Groups the matches by a property's value. Skip and Take then count groups. On SolrCloud, the group count can be too high,
         /// unless every document with the same value is on the same shard.
         /// </summary>
@@ -385,6 +413,11 @@ namespace SolrCore.Linq
             if (_highlights.Length > 0)
             {
                 parameters.Add(new HL(_highlights));
+            }
+
+            if (_spellCheck != null)
+            {
+                parameters.Add(_spellCheck);
             }
 
             parameters.AddRange(extraParameters);
@@ -574,7 +607,7 @@ namespace SolrCore.Linq
             return new FL(transformers.Prepend(new Fields(fieldNames)).ToArray());
         }
 
-        private SolrQuery<TKey, TEntity> Copy(FQ[]? filters = null, Query[]? searches = null, SortField[]? sortFields = null, Facet[]? facets = null, HighlightField[]? highlights = null, ChildDocuments[]? children = null, int? start = null, int? rows = null, bool? ignoreDefaultQueries = null)
+        private SolrQuery<TKey, TEntity> Copy(FQ[]? filters = null, Query[]? searches = null, SortField[]? sortFields = null, Facet[]? facets = null, HighlightField[]? highlights = null, ChildDocuments[]? children = null, SpellCheck? spellCheck = null, int? start = null, int? rows = null, bool? ignoreDefaultQueries = null)
         {
             return new SolrQuery<TKey, TEntity>(
                 _repository,
@@ -584,6 +617,7 @@ namespace SolrCore.Linq
                 facets ?? _facets,
                 highlights ?? _highlights,
                 children ?? _children,
+                spellCheck ?? _spellCheck,
                 start ?? _start,
                 rows ?? _rows,
                 ignoreDefaultQueries ?? _ignoreDefaultQueries);

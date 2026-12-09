@@ -125,7 +125,7 @@ Running the query:
 
 Other things to know:
 
-- `==` on a text field matches words, not the exact value. Solr splits text fields like `_t` and `_txt` into words, so `item.Name == "Red Bike"` finds documents containing both words. On string fields like `_s`, `==` is an exact match.
+- `==` on a text field matches words, not the exact value. Solr splits text fields like `_t` and `_txt` into words, and `item.Name == "Red Bike"` finds documents with either word. To require both, write `item.Name == "Red" && item.Name == "Bike"`. On string fields like `_s`, `==` is an exact match.
 - Enums are searched the way they were saved: as numbers, or by name when the property or the enum type has a `[JsonConverter]` like JsonStringEnumConverter. An enum saved by name works with `==`, `!=` and Contains, but `<` and `>` throw a NotSupportedException, because Solr would compare the names as text.
 - A query object can be reused. Where, OrderBy and the rest return a new query and leave the original alone.
 - OrderBy puts missing values where C# puts null: first with OrderBy, last with OrderByDescending. On its own, Solr sorts a missing number as 0 and a missing string last. To do this, SolrCore sorts on `exists(field)` first for properties that can be null, like `double?` and `string`. Properties that can't be null, like `int` and `DateTime`, sort on the value alone.
@@ -384,6 +384,67 @@ foreach (var item in response.Response.Docs)
 - Each Highlight call adds a field. snippets sets the most snippets per field, which defaults to 1. Matches close together share one snippet. fragmentSize sets about how many characters a snippet has, which defaults to 100.
 - A document with no match in a field returns no snippets, so you can fall back to the start of the text.
 - With QueryBuilder, add `new HL(new HighlightField(nameof(Item.Description)))` and read `response.GetSnippets(id, nameof(Item.Description))`.
+
+### Spell checking
+
+Spell checking suggests corrections for what the user typed, for a "Did you mean bike helmet?" link. It needs a one-time change to Solr's config, shown below.
+
+```csharp
+var response = await _items
+    .Search(item => item.Description == searchText)
+    .SpellCheck(searchText, item => item.Description)
+    .ToResponseAsync();
+
+if (response.Response.NumFound == 0 && response.SpellCheck.Corrections.Count > 0)
+{
+    var didYouMean = response.SpellCheck.Corrections[0].Text;
+}
+```
+
+- Corrections are the whole text with the misspelled words replaced, like "bike helmet" for "bkie helmt". Solr only returns a correction when a document has every word of it in the properties you pass, with your Where filters and soft deletes applied. Hits says how many documents that is.
+- Suggestions lists each misspelled word with the words that could replace it, best first. It's filled in even when there's no correction, for example when the text has a word no document has.
+- Solr compares the text with the words in one field of the index, which you pick in the setup. A word found there counts as spelled correctly. With the stock settings, Solr only suggests words that start with the same letter and are at most two letters off, and it skips words shorter than 4 letters.
+- Corrected words come back in lower case, and the rest of the text is kept as typed.
+- Solr checks each correction with a small extra search. It tries up to 10, or more if you ask for more than 10 corrections.
+- On SolrCloud, Hits can be lower than the real count, because Solr doesn't add up the shards. In testing with two shards, it was the count from the shard with the most matches.
+- Empty text checks nothing.
+- To get more corrections or suggestions, pass a SpellCheck instead: `.SpellCheck(new SpellCheck(searchText, new[] { nameof(Item.Description) }, corrections: 3, suggestionsPerWord: 10))`. With QueryBuilder, add the same SpellCheck and read `response.SpellCheck`.
+
+**Setting up Solr.** Solr's /select handler doesn't run spell checking until you add it, and the stock spell checker reads the `_text_` field, which is empty unless you fill it. One request to Solr's config API fixes both. Set field to the text field with your words:
+
+```bash
+curl http://localhost:8983/solr/items/config -H "Content-Type: application/json" -d '{
+  "update-searchcomponent": {
+    "name": "spellcheck",
+    "class": "solr.SpellCheckComponent",
+    "queryAnalyzerFieldType": "text_general",
+    "spellchecker": {
+      "name": "default",
+      "field": "description_t",
+      "classname": "solr.DirectSolrSpellChecker",
+      "distanceMeasure": "internal",
+      "accuracy": 0.5,
+      "maxEdits": 2,
+      "minPrefix": 1,
+      "maxInspections": 5,
+      "minQueryLength": 4,
+      "maxQueryFrequency": 0.01
+    }
+  },
+  "update-requesthandler": {
+    "name": "/select",
+    "class": "solr.SearchHandler",
+    "defaults": { "echoParams": "explicit", "rows": 10 },
+    "last-components": ["spellcheck"]
+  }
+}'
+```
+
+- This replaces the /select handler's settings. The defaults shown are the stock ones. If your /select has other settings, add them.
+- On SolrCloud, send it to the collection. It changes the collection's configset, so other collections that share the configset get it too.
+- To check words from several fields, copy them into one text field with the schema API's add-copy-field, and set field to that.
+- If your configset has no spellcheck component, use add-searchcomponent instead of update-searchcomponent.
+- Without the setup, Solr leaves spell checking out of its response without an error. SpellCheck is then empty, and SolrCore logs a warning.
 
 ### How many results come back
 
@@ -773,6 +834,7 @@ Supported now:
 - Soft deletes
 - Facets, including keeping the other choices visible
 - Highlighting
+- Spell checking
 - Grouping
 - Vector search
 - More like this

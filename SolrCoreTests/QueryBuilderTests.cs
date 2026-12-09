@@ -160,6 +160,39 @@ namespace SolrCoreTests
         }
 
         [Test]
+        public void Render_WithASpellCheck_SendsTheTextAndTheFieldsToCheckCorrectionsIn()
+        {
+            var queryBuilder = new QueryBuilder(
+                new Q(new ByField("Name", "bkie")),
+                new SpellCheck("bkie & helmt", new[] { "Name", "description_t" }, corrections: 12, suggestionsPerWord: 3));
+
+            Assert.That(queryBuilder.Render(new Builder(_translations)), Is.EqualTo(
+                "?q=name_s:bkie&indent=false&spellcheck=true&spellcheck.q=bkie & helmt&spellcheck.count=3&spellcheck.collate=true&spellcheck.collateExtendedResults=true"
+                + "&spellcheck.maxCollations=12&spellcheck.maxCollationTries=12&spellcheck.collateParam.defType=edismax&spellcheck.collateParam.qf=name_s description_t&spellcheck.collateParam.mm=100%"));
+        }
+
+        [Test]
+        public void Render_WithASpellCheckOfEmptyText_SendsNoSpellCheck()
+        {
+            var queryBuilder = new QueryBuilder(new SpellCheck(" ", new[] { "Name" }));
+
+            Assert.That(queryBuilder.Render(new Builder(_translations)), Is.EqualTo("?q=*:*&indent=false"));
+        }
+
+        [Test]
+        public void SpellCheck_WithoutFields_ThrowsArgumentException()
+        {
+            Assert.Throws<ArgumentException>(() => new SpellCheck("bkie", Array.Empty<string>()));
+        }
+
+        [TestCase(0, 5)]
+        [TestCase(1, 0)]
+        public void SpellCheck_WithACountThatIsNotPositive_ThrowsArgumentOutOfRangeException(int corrections, int suggestionsPerWord)
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => new SpellCheck("bkie", new[] { "Name" }, corrections, suggestionsPerWord));
+        }
+
+        [Test]
         public void Render_WhenCalled_ReturnsParentQueryString()
         {
             _builder = new Builder(_translations, _defaultQueries, true);
