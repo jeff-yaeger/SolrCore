@@ -78,7 +78,7 @@ namespace SolrCore.Linq
         }
 
         // Reads Where, OrderBy, ThenBy, Skip and Take written on the property, like item => item.Parts.Where(...).OrderBy(...).Take(5), the way EF Core's Include does.
-        public static ChildDocuments Create(LambdaExpression children, LambdaExpression? filter, int? limit)
+        public static ChildDocuments Create(LambdaExpression children, LambdaExpression? filter, int? limit, SavedEnumValues savedEnumValues)
         {
             var steps = new List<MethodCallExpression>();
             var property = FieldPath.RemoveConversions(children.Body);
@@ -88,11 +88,11 @@ namespace SolrCore.Linq
                 property = FieldPath.RemoveConversions(call.Arguments[0]);
             }
 
-            var fieldName = FieldPath.GetFieldName(Expression.Lambda(property, children.Parameters));
+            var fieldName = FieldPath.GetFieldName(property, children.Parameters[0], children);
             var filters = new List<Query>();
             if (filter != null)
             {
-                filters.Add(PredicateTranslator.Translate(filter));
+                filters.Add(PredicateTranslator.Translate(filter, savedEnumValues));
             }
 
             var sortFields = new List<SortField>();
@@ -108,7 +108,7 @@ namespace SolrCore.Linq
                 switch (step.Method.Name)
                 {
                     case nameof(Enumerable.Where):
-                        filters.Add(PredicateTranslator.Translate(GetLambda(step, children)));
+                        filters.Add(PredicateTranslator.Translate(GetLambda(step, children), savedEnumValues));
                         break;
                     case nameof(Enumerable.OrderBy):
                         sortFields = [SortField.Create(GetLambda(step, children), SortDirection.Asc)];

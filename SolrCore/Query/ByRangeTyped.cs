@@ -1,12 +1,13 @@
 namespace SolrCore.Query
 {
+    using System.Diagnostics.CodeAnalysis;
     using System;
     using Models;
     using QueryBuilder;
 
     /// <summary>Matches documents where a field is in a range, ends included: <c>price_d:["10" TO "20"]</c>.</summary>
     /// <typeparam name="T">The document class whose property names can be used.</typeparam>
-    public class ByRange<T> : Query where T : SolrEntity<T>
+    public class ByRange<[DynamicallyAccessedMembers(DocumentMembers.Document)] T> : Query where T : SolrEntity<T>
     {
         private readonly object? _end;
         private readonly string _name;

@@ -6,6 +6,10 @@ namespace SolrCoreTests
     using SolrCore.Serializer;
     using SolrCore.SpellChecking;
 
+    [TestFixture(false)]
+#if NET9_0_OR_GREATER
+    [TestFixture(true)]
+#endif
     public class SolrSerializerTests
     {
         private const string SpellCheckResponse =
@@ -37,9 +41,15 @@ namespace SolrCoreTests
         private const string AtomicUpdateSerialized =
             "{\"name_s\":{\"set\":\"nameUpdate\"},\"description_s\":{\"remove\":2},\"active_b\":{\"inc\":-1},\"type_i\":{\"add-distinct\":2},\"price_d\":{\"add\":2.2},\"id\":\"800eb4bc-b196-45f1-af36-78dcbb4cc388\"}";
 
+        private readonly bool _useJsonContext;
         private ItemUpdate _atomicUpdateItem = null!;
         private Item _item = null!;
         private ISolrSerializer _serializer = null!;
+
+        public SolrSerializerTests(bool useJsonContext)
+        {
+            _useJsonContext = useJsonContext;
+        }
 
         [SetUp]
         public void Setup()
@@ -63,7 +73,7 @@ namespace SolrCoreTests
                 Description = new Remove(2)
             };
 
-            _serializer = new SolrSerializer();
+            _serializer = CreateSerializer();
         }
 
         [Test]
@@ -338,6 +348,15 @@ namespace SolrCoreTests
                 Assert.That(result?.Array?.Select(child => child.Id), Is.EqualTo(new[] { "d" }));
                 Assert.That(result?.ReadOnly, Is.Null);
             });
+        }
+
+        private ISolrSerializer CreateSerializer()
+        {
+#if NET9_0_OR_GREATER
+            return _useJsonContext ? new SolrSerializer(TestJsonContext.Default) : new SolrSerializer();
+#else
+            return new SolrSerializer();
+#endif
         }
 
         public class ParentSample

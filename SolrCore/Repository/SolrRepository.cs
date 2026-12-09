@@ -2,12 +2,15 @@ namespace SolrCore.Repository
 {
     using System;
     using System.Collections.Generic;
+    using System.Diagnostics.CodeAnalysis;
     using System.Linq;
     using System.Runtime.CompilerServices;
+    using System.Text.Json;
     using System.Threading;
     using System.Threading.Tasks;
     using Connection;
     using Interceptors;
+    using Linq;
     using Models;
     using Query;
     using QueryBuilder;
@@ -18,11 +21,14 @@ namespace SolrCore.Repository
     /// </summary>
     /// <typeparam name="TKey">The type of the document id.</typeparam>
     /// <typeparam name="TEntity">The class a document is read into and written from.</typeparam>
-    public class SolrRepository<TKey, TEntity> : ISolrRepository<TKey, TEntity> where TEntity : class where TKey : IEquatable<TKey>
+    public class SolrRepository<TKey, [DynamicallyAccessedMembers(DocumentMembers.Entity)] TEntity> : ISolrRepository<TKey, TEntity> where TEntity : class where TKey : IEquatable<TKey>
     {
+        private const string DocumentsField = "docs";
         private const string IdField = "id";
         private const int IdsPerQuery = 500;
         private const int IdsPerPage = 10_000;
+        private const string NextCursorMarkField = "nextCursorMark";
+        private const string ResponseField = "response";
         private readonly SolrRepositoryOptions _options;
         private readonly ISolrSerializer _serializer;
         private readonly ISolrConnection _solrConnection;
@@ -37,6 +43,7 @@ namespace SolrCore.Repository
         /// <param name="writeInterceptor">Runs before every write.</param>
         /// <exception cref="ArgumentNullException"><paramref name="options"/> or its default commit is null.</exception>
         /// <exception cref="ArgumentException">The core name is empty.</exception>
+        [UnconditionalSuppressMessage("Trimming", "IL2059", Justification = "TEntity keeps its non-public constructors through DynamicallyAccessedMembers, and those include the static constructor. The analyzer doesn't connect that annotation to RunClassConstructor.")]
         public SolrRepository(SolrRepositoryOptions options,
             ISolrConnection solrConnection,
             ISolrSerializer serializer,
@@ -52,6 +59,15 @@ namespace SolrCore.Repository
 
             // Default queries like soft delete are registered in the entity's static constructor, which .NET only runs once the entity type itself is used.
             RuntimeHelpers.RunClassConstructor(typeof(TEntity).TypeHandle);
+            ScoredDocumentConverterFactory.Prepare<TEntity>();
+        }
+
+        internal SavedEnumValues SavedEnumValues
+        {
+            get
+            {
+                return _serializer is SolrSerializer solrSerializer ? solrSerializer.SavedEnumValues : SavedEnumValues.WithReflection;
+            }
         }
 
         /// <inheritdoc />
@@ -136,7 +152,7 @@ namespace SolrCore.Repository
         }
 
         /// <inheritdoc />
-        public async Task DeleteAsync<TDelete>(TKey id, SolrCommit? commit = null, CancellationToken cancellationToken = default) where TDelete : class, ISolrDocument<TKey>, new()
+        public async Task DeleteAsync<[DynamicallyAccessedMembers(DocumentMembers.Document)] TDelete>(TKey id, SolrCommit? commit = null, CancellationToken cancellationToken = default) where TDelete : class, ISolrDocument<TKey>, new()
         {
             if (IsDeletedByUpdate<TDelete>())
             {
@@ -144,11 +160,11 @@ namespace SolrCore.Repository
                 return;
             }
 
-            await PostAsync(_serializer.Serialize(new Delete { Value = new[] { id } }), commit, cancellationToken).ConfigureAwait(false);
+            await PostAsync(_serializer.Serialize(new Delete { Value = new object[] { id } }), commit, cancellationToken).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
-        public async Task DeleteAsync<TDelete>(Query query, SolrCommit? commit = null, CancellationToken cancellationToken = default) where TDelete : class, ISolrDocument<TKey>, new()
+        public async Task DeleteAsync<[DynamicallyAccessedMembers(DocumentMembers.Document)] TDelete>(Query query, SolrCommit? commit = null, CancellationToken cancellationToken = default) where TDelete : class, ISolrDocument<TKey>, new()
         {
             if (IsDeletedByUpdate<TDelete>())
             {
@@ -162,7 +178,7 @@ namespace SolrCore.Repository
         }
 
         /// <inheritdoc />
-        public async Task DeleteAllAsync<TDelete>(SolrCommit? commit = null, CancellationToken cancellationToken = default) where TDelete : class, ISolrDocument<TKey>, new()
+        public async Task DeleteAllAsync<[DynamicallyAccessedMembers(DocumentMembers.Document)] TDelete>(SolrCommit? commit = null, CancellationToken cancellationToken = default) where TDelete : class, ISolrDocument<TKey>, new()
         {
             if (IsDeletedByUpdate<TDelete>())
             {
@@ -194,7 +210,7 @@ namespace SolrCore.Repository
             return typeof(ISolrDeleteAsUpdate).IsAssignableFrom(typeof(TDelete)) || typeof(ISolrSoftDelete).IsAssignableFrom(typeof(TDelete));
         }
 
-        private async Task DeleteByUpdateAsync<TDelete>(IReadOnlyCollection<TKey> ids, SolrCommit? commit, CancellationToken cancellationToken) where TDelete : class, ISolrDocument<TKey>, new()
+        private async Task DeleteByUpdateAsync<[DynamicallyAccessedMembers(DocumentMembers.Document)] TDelete>(IReadOnlyCollection<TKey> ids, SolrCommit? commit, CancellationToken cancellationToken) where TDelete : class, ISolrDocument<TKey>, new()
         {
             var batches = ids.Chunk(IdsPerPage).ToArray();
             for (var i = 0; i < batches.Length; i++)
@@ -204,7 +220,7 @@ namespace SolrCore.Repository
             }
         }
 
-        private async Task DeleteBatchByUpdateAsync<TDelete>(IReadOnlyCollection<TKey> ids, SolrCommit? commit, CancellationToken cancellationToken) where TDelete : class, ISolrDocument<TKey>, new()
+        private async Task DeleteBatchByUpdateAsync<[DynamicallyAccessedMembers(DocumentMembers.Document)] TDelete>(IReadOnlyCollection<TKey> ids, SolrCommit? commit, CancellationToken cancellationToken) where TDelete : class, ISolrDocument<TKey>, new()
         {
             if (typeof(ISolrDeleteAsUpdate).IsAssignableFrom(typeof(TDelete)))
             {
@@ -259,6 +275,28 @@ namespace SolrCore.Repository
             return _serializer.Deserialize<SolrResponse<TResult>>(responseContent) ?? new SolrResponse<TResult>();
         }
 
+        // Ids are read straight from the JSON, so a JSON context for Native AOT doesn't have to list a response type for them.
+        private async Task<(List<TKey> Ids, string? NextCursorMark)> QueryIdsAsync(QueryBuilder query, Builder builder, CancellationToken cancellationToken)
+        {
+            var parameters = query.BuildParameters(builder);
+            var responseContent = await _solrConnection.QueryAsync(parameters, _options.CoreName, cancellationToken).ConfigureAwait(false);
+            using var response = JsonDocument.Parse(responseContent);
+            var ids = new List<TKey>();
+            if (response.RootElement.TryGetProperty(ResponseField, out var result) && result.TryGetProperty(DocumentsField, out var documents))
+            {
+                foreach (var document in documents.EnumerateArray())
+                {
+                    if (document.TryGetProperty(IdField, out var id))
+                    {
+                        ids.Add(_serializer.Deserialize<TKey>(id.GetRawText())!);
+                    }
+                }
+            }
+
+            var nextCursorMark = response.RootElement.TryGetProperty(NextCursorMarkField, out var cursorMark) ? cursorMark.GetString() : null;
+            return (ids, nextCursorMark);
+        }
+
         private async Task<IReadOnlyCollection<TKey>> GetIdsAsync(Query query, CancellationToken cancellationToken)
         {
             var ids = new List<TKey>();
@@ -272,10 +310,9 @@ namespace SolrCore.Repository
                     new Sort(IdField),
                     new CursorMark(cursorMark));
 
-                var response = await QueryAsync<IdResponse<TKey>>(page, CreateBuilder(), cancellationToken).ConfigureAwait(false);
-                ids.AddRange(response.Response.Docs.Select(document => document.Id));
+                var (pageIds, nextCursorMark) = await QueryIdsAsync(page, CreateBuilder(), cancellationToken).ConfigureAwait(false);
+                ids.AddRange(pageIds);
 
-                var nextCursorMark = response.NextCursorMark;
                 if (nextCursorMark == null || nextCursorMark == cursorMark)
                 {
                     return ids;
@@ -312,8 +349,8 @@ namespace SolrCore.Repository
                     new FL(new Fields(IdField)),
                     new Rows(batch.Length));
 
-                var response = await QueryAsync<IdResponse<TKey>>(query, new Builder(), cancellationToken).ConfigureAwait(false);
-                idsInUse.UnionWith(response.Response.Docs.Select(document => document.Id));
+                var (ids, _) = await QueryIdsAsync(query, new Builder(), cancellationToken).ConfigureAwait(false);
+                idsInUse.UnionWith(ids);
             }
 
             return idsInUse;

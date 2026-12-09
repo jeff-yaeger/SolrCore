@@ -1,9 +1,8 @@
 namespace SolrCore.Linq
 {
     using System;
-    using System.Collections.Generic;
+    using System.Collections;
     using System.Diagnostics.CodeAnalysis;
-    using System.Linq;
     using System.Linq.Expressions;
     using System.Reflection;
     using Models;
@@ -19,6 +18,11 @@ namespace SolrCore.Linq
         public static string GetFieldName(LambdaExpression fieldSelector)
         {
             return GetFieldName(GetMember(fieldSelector));
+        }
+
+        public static string GetFieldName(Expression field, ParameterExpression entity, LambdaExpression fieldSelector)
+        {
+            return GetFieldName(GetMember(field, entity, fieldSelector));
         }
 
         public static string GetFieldName(MemberInfo member)
@@ -65,11 +69,28 @@ namespace SolrCore.Linq
             return elementType != null && IsSingleValue(elementType);
         }
 
+        // Looks at the type and its base types rather than its interfaces, which trimming for Native AOT doesn't promise to keep.
         public static Type? GetElementType(Type type)
         {
-            return type.IsArray
-                ? type.GetElementType()
-                : type.GetInterfaces().Append(type).FirstOrDefault(candidate => candidate.IsGenericType && candidate.GetGenericTypeDefinition() == typeof(IEnumerable<>))?.GetGenericArguments()[0];
+            if (type.IsArray)
+            {
+                return type.GetElementType();
+            }
+
+            if (!typeof(IEnumerable).IsAssignableFrom(type))
+            {
+                return null;
+            }
+
+            for (var candidate = type; candidate != null; candidate = candidate.BaseType)
+            {
+                if (candidate.IsGenericType && candidate.GetGenericArguments() is [var elementType])
+                {
+                    return elementType;
+                }
+            }
+
+            return null;
         }
 
         public static bool IsNullable(Type type)
@@ -90,7 +111,12 @@ namespace SolrCore.Linq
 
         private static MemberInfo GetMember(LambdaExpression fieldSelector)
         {
-            if (TryGetMember(fieldSelector.Body, fieldSelector.Parameters[0], out var member))
+            return GetMember(fieldSelector.Body, fieldSelector.Parameters[0], fieldSelector);
+        }
+
+        private static MemberInfo GetMember(Expression field, ParameterExpression entity, LambdaExpression fieldSelector)
+        {
+            if (TryGetMember(field, entity, out var member))
             {
                 return member;
             }

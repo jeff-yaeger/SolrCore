@@ -65,3 +65,40 @@ jobs:
       - name: Show Solr logs
         if: failure()
         run: docker compose logs ${{ matrix.services }}
+
+  native-aot:
+    runs-on: ubuntu-latest
+    name: Native AOT ${{ matrix.framework }}
+    strategy:
+      fail-fast: false
+      matrix:
+        framework: [net9.0, net10.0, net11.0]
+    env:
+      SOLRCORE_SOLR_URL: http://localhost:8983/
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Start Solr
+        run: docker compose up -d solr
+
+      - name: Publish the test app with Native AOT
+        run: dotnet publish SolrCoreAotTests --configuration Release --framework ${{ matrix.framework }} --runtime linux-x64 --output aot
+
+      - name: Wait for Solr
+        run: |
+          for attempt in $(seq 60); do
+            curl --silent --fail "${SOLRCORE_SOLR_URL}solr/test/admin/ping" > /dev/null && exit 0
+            sleep 2
+          done
+          exit 1
+
+      - name: Run the native app against Solr
+        run: ./aot/SolrCoreAotTests
+
+      - name: Show Solr logs
+        if: failure()
+        run: docker compose logs solr

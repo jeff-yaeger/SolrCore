@@ -10,7 +10,8 @@ namespace SolrCoreTests.Models
         ExtraLarge = 2
     }
 
-    public class KebabCaseEnumConverter : JsonStringEnumConverter
+    // The generic converter is the one Native AOT supports, so the tests that read through a JSON context use it.
+    public class KebabCaseEnumConverter : JsonStringEnumConverter<CatalogSize>
     {
         public KebabCaseEnumConverter() : base(JsonNamingPolicy.KebabCaseLower)
         {

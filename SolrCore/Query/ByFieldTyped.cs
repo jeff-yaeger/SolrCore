@@ -1,12 +1,13 @@
 namespace SolrCore.Query
 {
+    using System.Diagnostics.CodeAnalysis;
     using System;
     using Models;
     using QueryBuilder;
 
     /// <summary>Matches documents where a field has a value: <c>name_s:red</c>. The value is escaped, so it can hold any text.</summary>
     /// <typeparam name="T">The document class whose property names can be used.</typeparam>
-    public class ByField<T> : Query, IQuote where T : SolrEntity<T>
+    public class ByField<[DynamicallyAccessedMembers(DocumentMembers.Document)] T> : Query, IQuote where T : SolrEntity<T>
     {
         private readonly string _name;
         private readonly object _value;

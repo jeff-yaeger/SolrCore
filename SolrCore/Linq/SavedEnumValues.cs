@@ -5,15 +5,25 @@ namespace SolrCore.Linq
     using System.Reflection;
     using System.Text.Json;
     using System.Text.Json.Serialization;
+    using System.Text.Json.Serialization.Metadata;
+    using Serializer;
 
     // System.Text.Json saves an enum as its number, unless a [JsonConverter] on the property or on the enum type saves it another way,
     // usually by name with JsonStringEnumConverter. A search has to send the value the way it was saved, so it asks that converter to write it.
-    internal static class SavedEnumValues
+    // Without reflection only the app's JSON context can run the converter, so a serializer made with UseJsonContext has its own instance.
+    internal sealed class SavedEnumValues
     {
-        private static readonly ConcurrentDictionary<MemberInfo, (Type EnumType, JsonSerializerOptions Options)?> Converters = new();
+        public static readonly SavedEnumValues WithReflection = new SavedEnumValues(typeInfoResolver: null);
+        private readonly ConcurrentDictionary<MemberInfo, (Type EnumType, JsonSerializerOptions Options)?> _converters = new();
+        private readonly IJsonTypeInfoResolver? _typeInfoResolver;
+
+        public SavedEnumValues(IJsonTypeInfoResolver? typeInfoResolver)
+        {
+            _typeInfoResolver = typeInfoResolver;
+        }
 
         // A string converter writes a value the enum doesn't define as a number, so this asks about a defined one.
-        public static bool IsSavedAsText(MemberInfo member)
+        public bool IsSavedAsText(MemberInfo member)
         {
             var converter = GetConverter(member);
             if (!converter.HasValue)
@@ -21,11 +31,11 @@ namespace SolrCore.Linq
                 return false;
             }
 
-            var definedValues = Enum.GetValues(converter.Value.EnumType);
-            return definedValues.Length > 0 && ToSavedValue(converter.Value, definedValues.GetValue(0)!) is string;
+            var definedValues = Enum.GetValuesAsUnderlyingType(converter.Value.EnumType);
+            return definedValues.Length > 0 && ToSavedValue(converter.Value, Enum.ToObject(converter.Value.EnumType, definedValues.GetValue(0)!)) is string;
         }
 
-        public static object? ToSavedValue(MemberInfo member, object? value)
+        public object? ToSavedValue(MemberInfo member, object? value)
         {
             var converter = GetConverter(member);
             return value == null || !converter.HasValue || !IsWholeNumber(value) ? value : ToSavedValue(converter.Value, Enum.ToObject(converter.Value.EnumType, value));
@@ -33,7 +43,12 @@ namespace SolrCore.Linq
 
         private static object? ToSavedValue((Type EnumType, JsonSerializerOptions Options) converter, object enumValue)
         {
-            using var saved = JsonSerializer.SerializeToDocument(enumValue, converter.EnumType, converter.Options);
+            if (!converter.Options.TryGetTypeInfo(converter.EnumType, out var typeInfo))
+            {
+                throw SolrSerializer.CreateMissingTypeException(converter.EnumType);
+            }
+
+            using var saved = JsonSerializer.SerializeToDocument(enumValue, typeInfo);
             return saved.RootElement.ValueKind == JsonValueKind.String ? saved.RootElement.GetString() : ExpressionValues.ToSolrValue(enumValue);
         }
 
@@ -43,12 +58,12 @@ namespace SolrCore.Linq
             return value is Enum or sbyte or byte or short or ushort or int or uint or long or ulong;
         }
 
-        private static (Type EnumType, JsonSerializerOptions Options)? GetConverter(MemberInfo member)
+        private (Type EnumType, JsonSerializerOptions Options)? GetConverter(MemberInfo member)
         {
-            return Converters.GetOrAdd(member, FindConverter);
+            return _converters.GetOrAdd(member, FindConverter);
         }
 
-        private static (Type EnumType, JsonSerializerOptions Options)? FindConverter(MemberInfo member)
+        private (Type EnumType, JsonSerializerOptions Options)? FindConverter(MemberInfo member)
         {
             var memberType = member switch
             {
@@ -72,7 +87,17 @@ namespace SolrCore.Linq
             var converter = attribute == null
                 ? null
                 : attribute.ConverterType != null ? Activator.CreateInstance(attribute.ConverterType) as JsonConverter : attribute.CreateConverter(enumType);
-            return converter == null ? null : (enumType, new JsonSerializerOptions { Converters = { converter } });
+            if (converter == null)
+            {
+                return null;
+            }
+
+            var options = new JsonSerializerOptions
+            {
+                Converters = { converter },
+                TypeInfoResolver = _typeInfoResolver ?? SolrSerializer.CreateReflectionResolver()
+            };
+            return (enumType, options);
         }
     }
 }

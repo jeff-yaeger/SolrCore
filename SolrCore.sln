@@ -10,6 +10,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SolrCore.EntityDefaults", "
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SolrCoreIntegrationTests", "SolrCoreIntegrationTests\SolrCoreIntegrationTests.csproj", "{647E9066-1ACD-44C9-8E71-B233C0C400C4}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SolrCoreAotTests", "SolrCoreAotTests\SolrCoreAotTests.csproj", "{FF38601B-FB25-4317-B729-42A2D4CEAE16}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -80,6 +82,18 @@ Global
 		{647E9066-1ACD-44C9-8E71-B233C0C400C4}.Release|x64.Build.0 = Release|Any CPU
 		{647E9066-1ACD-44C9-8E71-B233C0C400C4}.Release|x86.ActiveCfg = Release|Any CPU
 		{647E9066-1ACD-44C9-8E71-B233C0C400C4}.Release|x86.Build.0 = Release|Any CPU
+		{FF38601B-FB25-4317-B729-42A2D4CEAE16}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{FF38601B-FB25-4317-B729-42A2D4CEAE16}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{FF38601B-FB25-4317-B729-42A2D4CEAE16}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{FF38601B-FB25-4317-B729-42A2D4CEAE16}.Debug|x64.Build.0 = Debug|Any CPU
+		{FF38601B-FB25-4317-B729-42A2D4CEAE16}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{FF38601B-FB25-4317-B729-42A2D4CEAE16}.Debug|x86.Build.0 = Debug|Any CPU
+		{FF38601B-FB25-4317-B729-42A2D4CEAE16}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{FF38601B-FB25-4317-B729-42A2D4CEAE16}.Release|Any CPU.Build.0 = Release|Any CPU
+		{FF38601B-FB25-4317-B729-42A2D4CEAE16}.Release|x64.ActiveCfg = Release|Any CPU
+		{FF38601B-FB25-4317-B729-42A2D4CEAE16}.Release|x64.Build.0 = Release|Any CPU
+		{FF38601B-FB25-4317-B729-42A2D4CEAE16}.Release|x86.ActiveCfg = Release|Any CPU
+		{FF38601B-FB25-4317-B729-42A2D4CEAE16}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

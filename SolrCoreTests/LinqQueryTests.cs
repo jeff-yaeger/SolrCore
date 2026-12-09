@@ -14,6 +14,10 @@ namespace SolrCoreTests
     using SolrCore.Repository;
     using SolrCore.SpellChecking;
 
+    [TestFixture(false)]
+#if NET9_0_OR_GREATER
+    [TestFixture(true)]
+#endif
     public class LinqQueryTests
     {
         private const string ExpectedFacets =
@@ -70,19 +74,31 @@ namespace SolrCoreTests
 
         private const string TwoItems = "{\"response\":{\"numFound\":2,\"start\":0,\"docs\":[{\"id\":\"1\",\"name_s\":\"Bike\"},{\"id\":\"2\",\"name_s\":\"Bell\"}]}}";
 
+        private readonly bool _useJsonContext;
         private RecordingHttpMessageHandler _handler = null!;
         private ServiceProvider _provider = null!;
         private ISolrRepository<string, CatalogItem> _items = null!;
+
+        public LinqQueryTests(bool useJsonContext)
+        {
+            _useJsonContext = useJsonContext;
+        }
 
         [SetUp]
         public void Setup()
         {
             _handler = new RecordingHttpMessageHandler { ResponseContent = TwoItems };
             var services = new ServiceCollection();
-            services.AddSolrCore(options => options.BaseAddress = new Uri("http://solr:8983/"))
+            var solr = services.AddSolrCore(options => options.BaseAddress = new Uri("http://solr:8983/"))
                 .AddSolrRepository<string, CatalogItem>("items")
-                .AddSolrRepository<string, StandardSoftDeleteItem>("soft_items")
-                .HttpClient.ConfigurePrimaryHttpMessageHandler(() => _handler);
+                .AddSolrRepository<string, StandardSoftDeleteItem>("soft_items");
+            solr.HttpClient.ConfigurePrimaryHttpMessageHandler(() => _handler);
+#if NET9_0_OR_GREATER
+            if (_useJsonContext)
+            {
+                solr.UseJsonContext(TestJsonContext.Default);
+            }
+#endif
             _provider = services.BuildServiceProvider();
             _items = _provider.GetRequiredService<ISolrRepository<string, CatalogItem>>();
         }

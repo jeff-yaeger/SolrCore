@@ -1,11 +1,12 @@
 namespace SolrCore.QueryBuilder
 {
+    using System.Diagnostics.CodeAnalysis;
     using Models;
     using SolrCore.Linq;
 
     /// <summary>The order of the results, with a property name of <typeparamref name="T"/> changed to its Solr field name.</summary>
     /// <typeparam name="T">The document class.</typeparam>
-    public class Sort<T> : Query, IChildSort where T : SolrEntity<T>
+    public class Sort<[DynamicallyAccessedMembers(DocumentMembers.Document)] T> : Query, IChildSort where T : SolrEntity<T>
     {
         private readonly SortDirection _direction;
         private readonly string _name;

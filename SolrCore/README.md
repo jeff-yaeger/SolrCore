@@ -15,6 +15,12 @@ Tested against Solr 9.11 and 10.1, standalone and SolrCloud.
 
 Changes:
 
+v11.5.0 -
+
+- Added Native AOT and trimming support on .NET 9 or later. Call `.UseJsonContext(AppJsonContext.Default)` with a JSON context that lists `SolrResponse<Item>` for each document class. The README shows what else goes in it. Apps that don't call it keep using reflection as before.
+- Made FacetResultsConverter, SpellCheckResultsConverter, SolrValueTextConverter and ScoredDocumentConverterFactory public, so the source generator in an app can use them.
+- Changed how a custom serializer from UseSerializer reads ids. When SolrCore looks up ids, before a soft delete by query or for overwrite protection, it now asks the serializer for each id on its own instead of for a whole response.
+
 v11.4.0 -
 
 - Added spell checking: `.SpellCheck(searchText, item => item.Description)` in LINQ, or SpellCheck in QueryBuilder, returns corrections for what the user typed and suggestions for each misspelled word. Solr only returns a correction when a document has every word of it. It needs a one-time change to Solr's config, which the README shows.

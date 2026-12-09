@@ -1,11 +1,12 @@
 namespace SolrCore.QueryBuilder
 {
+    using System.Diagnostics.CodeAnalysis;
     using System;
     using Models;
 
     /// <summary>A list of fields, for <see cref="FL"/>, with property names of <typeparamref name="T"/> changed to Solr field names.</summary>
     /// <typeparam name="T">The document class.</typeparam>
-    public class Fields<T> : FieldsBase where T : SolrEntity<T>
+    public class Fields<[DynamicallyAccessedMembers(DocumentMembers.Document)] T> : FieldsBase where T : SolrEntity<T>
     {
         /// <summary>Creates the list.</summary>
         /// <param name="names">Property names or Solr field names.</param>

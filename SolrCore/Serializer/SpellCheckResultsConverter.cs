@@ -7,7 +7,8 @@ namespace SolrCore.Serializer
     using System.Text.Json.Serialization;
     using SpellChecking;
 
-    internal sealed class SpellCheckResultsConverter : JsonConverter<SpellCheckResults>
+    /// <summary>Reads the spell check results Solr returns into <see cref="SpellCheckResults"/> and writes them back. It's public so a JsonSerializerContext in the app, made for Native AOT, can use it.</summary>
+    public sealed class SpellCheckResultsConverter : JsonConverter<SpellCheckResults>
     {
         private const string AlternativesProperty = "suggestion";
         private const string AlternativeWordProperty = "word";
@@ -18,6 +19,7 @@ namespace SolrCore.Serializer
         private const string NumFoundProperty = "numFound";
         private const string SuggestionsProperty = "suggestions";
 
+        /// <inheritdoc />
         public override SpellCheckResults Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             using var document = JsonDocument.ParseValue(ref reader);
@@ -31,6 +33,7 @@ namespace SolrCore.Serializer
             return new SpellCheckResults(suggestions, corrections);
         }
 
+        /// <inheritdoc />
         public override void Write(Utf8JsonWriter writer, SpellCheckResults value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
