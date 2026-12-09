@@ -63,25 +63,29 @@ namespace SolrCoreIntegrationTests
         [TestCaseSource(nameof(ExactCases))]
         public async Task Lookups_WithAValue_FindTheDocument(string property, object? value)
         {
-            if (value is System.Collections.IEnumerable and not string)
-            {
-                Assert.Ignore("Lists are looked up with Contains, which the LINQ tests cover.");
-            }
-
             var propertyInfo = typeof(TypeSample).GetProperty(property)!;
             var sample = new TypeSample();
             propertyInfo.SetValue(sample, value);
             await _samples.AddAsync(sample, SolrCommit.Soft);
-            var item = Expression.Parameter(typeof(TypeSample), "item");
-            var equals = Expression.Lambda<Func<TypeSample, bool>>(Expression.Equal(Expression.Property(item, propertyInfo), Expression.Constant(value, propertyInfo.PropertyType)), item);
 
-            var byLinq = await _samples.Where(sampleItem => sampleItem.Id == sample.Id).Where(equals).CountAsync();
-            var byField = await _samples.GetAsync(new QueryBuilder(new Q(new ByField(property, value!)), new FQ(new ByField("id", sample.Id))));
+            var isList = value is System.Collections.IEnumerable and not string;
+            var lookups = isList ? ((System.Collections.IEnumerable)value!).Cast<object>().Distinct().ToArray() : new[] { value! };
+            var results = new List<(object Lookup, long ByLinq, long ByField)>();
+            foreach (var lookup in lookups)
+            {
+                var condition = isList ? CreateContains(propertyInfo, lookup) : CreateEquals(propertyInfo, lookup);
+                var byLinq = await _samples.Where(sampleItem => sampleItem.Id == sample.Id).Where(condition).CountAsync();
+                var byField = await _samples.GetAsync(new QueryBuilder(new Q(new ByField(property, lookup)), new FQ(new ByField("id", sample.Id))));
+                results.Add((lookup, byLinq, byField.Response.NumFound));
+            }
 
             Assert.Multiple(() =>
             {
-                Assert.That(byLinq, Is.EqualTo(1), "LINQ ==");
-                Assert.That(byField.Response.NumFound, Is.EqualTo(1), "ByField");
+                foreach (var result in results)
+                {
+                    Assert.That(result.ByLinq, Is.EqualTo(1), $"LINQ {(isList ? "Contains" : "==")} {Describe(result.Lookup)}");
+                    Assert.That(result.ByField, Is.EqualTo(1), $"ByField {Describe(result.Lookup)}");
+                }
             });
         }
 
@@ -176,6 +180,26 @@ namespace SolrCoreIntegrationTests
                 (nameof(TypeSample.Text), "\uD83D", "�", "half of a surrogate pair isn't valid UTF-8")
             };
             return cases.Select(sample => new TestCaseData(sample.Property, sample.Value, sample.Expected).SetArgDisplayNames($"{sample.Property}: {sample.Reason}"));
+        }
+
+        private static Expression<Func<TypeSample, bool>> CreateEquals(System.Reflection.PropertyInfo propertyInfo, object value)
+        {
+            var item = Expression.Parameter(typeof(TypeSample), "item");
+            return Expression.Lambda<Func<TypeSample, bool>>(Expression.Equal(Expression.Property(item, propertyInfo), Expression.Constant(value, propertyInfo.PropertyType)), item);
+        }
+
+        // Written the way the C# compiler writes item.Ints.Contains(2): List's own Contains, or Enumerable.Contains for an array.
+        private static Expression<Func<TypeSample, bool>> CreateContains(System.Reflection.PropertyInfo propertyInfo, object value)
+        {
+            var item = Expression.Parameter(typeof(TypeSample), "item");
+            var list = Expression.Property(item, propertyInfo);
+            var elementType = propertyInfo.PropertyType.IsArray ? propertyInfo.PropertyType.GetElementType()! : propertyInfo.PropertyType.GetGenericArguments()[0];
+            var element = Expression.Constant(value, elementType);
+            var listContains = propertyInfo.PropertyType.GetMethod(nameof(List<object>.Contains), new[] { elementType });
+            var contains = listContains != null
+                ? Expression.Call(list, listContains, element)
+                : Expression.Call(typeof(Enumerable), nameof(Enumerable.Contains), new[] { elementType }, list, element);
+            return Expression.Lambda<Func<TypeSample, bool>>(contains, item);
         }
 
         private async Task<object?> AddAndReadAsync(string property, object? value)
