@@ -809,6 +809,79 @@ namespace SolrCoreTests
         }
 
         [Test]
+        public void IncludeChildren_WithASortOnTheProperty_SortsTheChildrenWithASubquery()
+        {
+            var query = _items.IncludeChildren(item => item.Parts!.Where(part => part.Price < 20).OrderBy(part => part.Price).ThenByDescending(part => part.Name).Skip(1).Take(3));
+
+            Assert.That(Render(query), Is.EqualTo(
+                @"?fl=*,parts:[subquery]&q=*:*&indent=false&parts.q={!term f=_root_ v=$row.id}&parts.fq=+_nest_path_:""/parts"" +(price_d:[* TO ""20""})&parts.fl=*&parts.rows=3&parts.start=1"
+                + "&parts.sort=exists(price_d) asc,price_d asc,exists(name_s) desc,name_s desc,_docid_ asc"));
+        }
+
+        [Test]
+        public void IncludeChildren_WithASortAndNoTake_AsksForTheMostChildrenASubqueryReturns()
+        {
+            var query = _items.IncludeChildren(item => item.Parts!.OrderByDescending(part => part.Name));
+
+            Assert.That(Render(query), Does.Contain("&parts.fq=_nest_path_:\"/parts\"&parts.fl=*&parts.rows=10000&parts.sort=exists(name_s) desc,name_s desc,_docid_ asc"));
+        }
+
+        [Test]
+        public void IncludeChildren_WithWhereAndTakeButNoSort_KeepsTheChildTransformer()
+        {
+            var query = _items.IncludeChildren(item => item.Parts!.Where(part => part.Name == "Bell").Take(2), part => part.Price < 20, limit: 5);
+
+            Assert.That(Render(query), Is.EqualTo(
+                @"?fl=*,[child childFilter=$solrcore.children0 limit=2]&q=*:*&indent=false&solrcore.children0=+_nest_path_:""/parts"" +(price_d:[* TO ""20""} AND name_s:Bell)"));
+        }
+
+        [Test]
+        public void IncludeChildren_WithAnOrFilterAndAWhere_KeepsTheOrTogether()
+        {
+            var query = _items.IncludeChildren(item => item.Parts!.Where(part => part.Price < 20).OrderBy(part => part.Price), part => part.Name == "a" || part.Name == "b");
+
+            Assert.That(Render(query), Does.Contain(@"&parts.fq=+_nest_path_:""/parts"" +((name_s:a OR name_s:b) AND price_d:[* TO ""20""})&"));
+        }
+
+        [Test]
+        public void IncludeChildren_WithASortThenAnotherOrderBy_SortsByTheLastOrderBy()
+        {
+            var query = _items.IncludeChildren(item => item.Parts!.OrderBy(part => part.Price).OrderBy(part => part.Name));
+
+            Assert.That(Render(query), Does.EndWith("&parts.sort=exists(name_s) asc,name_s asc,_docid_ asc"));
+        }
+
+        [Test]
+        public void IncludeChildren_WithASortedPropertyAndAnUnsortedOne_UsesBothTransformers()
+        {
+            var query = _items.IncludeChildren(item => item.Parts!.OrderBy(part => part.Price)).IncludeChildren(item => item.Accessories);
+
+            Assert.That(Render(query), Does.StartWith("?fl=*,parts:[subquery],[child childFilter=$solrcore.children1 limit=-1]&"));
+        }
+
+        [Test]
+        public void IncludeChildren_WithAMethodSolrCantRun_ThrowsNotSupportedException()
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.Throws<NotSupportedException>(() => _items.IncludeChildren(item => item.Parts!.Distinct()));
+                Assert.Throws<NotSupportedException>(() => _items.IncludeChildren(item => item.Parts!.Take(2).Where(part => part.Price < 20)));
+                Assert.Throws<NotSupportedException>(() => _items.IncludeChildren(item => item.Parts!.Skip(1).OrderBy(part => part.Price)));
+                Assert.Throws<NotSupportedException>(() => _items.IncludeChildren(item => item.Parts!.Where((part, index) => index > 1)));
+            });
+        }
+
+        [Test]
+        public void IncludeChildren_WithATakeBelowOneOrANegativeSkip_ThrowsArgumentOutOfRangeException()
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.Throws<ArgumentOutOfRangeException>(() => _items.IncludeChildren(item => item.Parts!.Take(0)));
+                Assert.Throws<ArgumentOutOfRangeException>(() => _items.IncludeChildren(item => item.Parts!.Skip(-1)));
+            });
+        }
+
+        [Test]
         public void SearchSimilar_WithNoProperties_ThrowsArgumentException()
         {
             Assert.Throws<ArgumentException>(() => _items.SearchSimilar("1"));

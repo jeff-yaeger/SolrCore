@@ -6,16 +6,28 @@ namespace SolrCore.Linq
 
     internal sealed class SortFields : Query
     {
-        private readonly IReadOnlyList<SortField> _fields;
+        private const string SortParameter = "sort";
 
-        public SortFields(IReadOnlyList<SortField> fields)
+        private readonly IReadOnlyList<SortField> _fields;
+        private readonly string _parameterName;
+        private readonly string? _lastClause;
+
+        public SortFields(IReadOnlyList<SortField> fields, string parameterName = SortParameter, string? lastClause = null)
         {
             _fields = fields;
+            _parameterName = parameterName;
+            _lastClause = lastClause;
         }
 
         public override string Render(Builder builder)
         {
-            return $"sort={string.Join(",", _fields.SelectMany(Clauses))}";
+            var clauses = _fields.SelectMany(Clauses);
+            if (_lastClause != null)
+            {
+                clauses = clauses.Append(_lastClause);
+            }
+
+            return $"{_parameterName}={string.Join(",", clauses)}";
         }
 
         // Solr sorts a missing number as 0 and a missing string last, but C# puts null first, so sort on whether the field exists before its value.

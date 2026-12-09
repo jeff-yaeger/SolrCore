@@ -129,16 +129,19 @@ namespace SolrCore.Linq
 
         /// <summary>
         /// Returns a nested document property with each result, like <c>item =&gt; item.Parts</c>. Without it, Solr leaves nested documents out.
-        /// The children come back in the order they were saved, because Solr can't sort them. Calling it again for the same property replaces the earlier call.
+        /// The children come back in the order they were saved. To sort or page them, write Where, OrderBy, OrderByDescending, ThenBy, ThenByDescending, Skip and Take
+        /// on the property, the way EF Core's Include works: <c>item =&gt; item.Parts.OrderBy(part =&gt; part.Price).Take(5)</c>.
+        /// A sort or Skip returns at most 10,000 children for each result unless Take or <paramref name="limit"/> asks for more.
+        /// Calling it again for the same property replaces the earlier call.
         /// </summary>
         /// <typeparam name="TChild">The nested document class.</typeparam>
-        /// <param name="children">The property that holds the nested documents.</param>
+        /// <param name="children">The property that holds the nested documents, with any Where, sort, Skip and Take.</param>
         /// <param name="filter">Which children to return, like <c>part =&gt; part.Price &lt; 20</c>. Leave it out to return them all.</param>
         /// <param name="limit">The most children to return for each result. Leave it out to return them all.</param>
         /// <returns>A new query. This one isn't changed.</returns>
         /// <exception cref="ArgumentException">The property holds values like strings or numbers, not nested documents.</exception>
-        /// <exception cref="ArgumentOutOfRangeException"><paramref name="limit"/> isn't positive.</exception>
-        /// <exception cref="NotSupportedException">Part of the filter can't be turned into a Solr query.</exception>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="limit"/> or Take isn't positive, or Skip is negative.</exception>
+        /// <exception cref="NotSupportedException">Part of the filter or sort can't be turned into a Solr query, or Skip or Take comes before Where or a sort.</exception>
         public SolrQuery<TKey, TEntity> IncludeChildren<TChild>(Expression<Func<TEntity, IEnumerable<TChild>?>> children, Expression<Func<TChild, bool>>? filter = null, int? limit = null)
         {
             ArgumentNullException.ThrowIfNull(children);
@@ -152,10 +155,8 @@ namespace SolrCore.Linq
                 throw new ArgumentException($"{children} holds values, not nested documents. Solr returns those with the document already.", nameof(children));
             }
 
-            var fieldName = FieldPath.GetFieldName(children);
-            var childFilter = filter == null ? null : PredicateTranslator.Translate(filter);
-            var included = new ChildDocuments(fieldName, childFilter is AllQuery ? null : childFilter, limit);
-            return Copy(children: [.. _children.Where(existing => existing.FieldName != fieldName), included]);
+            var included = ChildDocuments.Create(children, filter, limit);
+            return Copy(children: [.. _children.Where(existing => existing.FieldName != included.FieldName), included]);
         }
 
         /// <summary>Sorts by a property, lowest first, replacing any earlier sort. Documents without a value come first, the way C# sorts null.</summary>
@@ -165,7 +166,7 @@ namespace SolrCore.Linq
         public SolrQuery<TKey, TEntity> OrderBy<TValue>(Expression<Func<TEntity, TValue>> field)
         {
             ArgumentNullException.ThrowIfNull(field);
-            return Copy(sortFields: [CreateSortField(field, SortDirection.Asc)]);
+            return Copy(sortFields: [SortField.Create(field, SortDirection.Asc)]);
         }
 
         /// <summary>Sorts by a property, highest first, replacing any earlier sort. Documents without a value come last, the way C# sorts null.</summary>
@@ -175,7 +176,7 @@ namespace SolrCore.Linq
         public SolrQuery<TKey, TEntity> OrderByDescending<TValue>(Expression<Func<TEntity, TValue>> field)
         {
             ArgumentNullException.ThrowIfNull(field);
-            return Copy(sortFields: [CreateSortField(field, SortDirection.Desc)]);
+            return Copy(sortFields: [SortField.Create(field, SortDirection.Desc)]);
         }
 
         /// <summary>Sorts documents that tie on the earlier sorts by another property, lowest first.</summary>
@@ -185,7 +186,7 @@ namespace SolrCore.Linq
         public SolrQuery<TKey, TEntity> ThenBy<TValue>(Expression<Func<TEntity, TValue>> field)
         {
             ArgumentNullException.ThrowIfNull(field);
-            return Copy(sortFields: [.. _sortFields, CreateSortField(field, SortDirection.Asc)]);
+            return Copy(sortFields: [.. _sortFields, SortField.Create(field, SortDirection.Asc)]);
         }
 
         /// <summary>Sorts documents that tie on the earlier sorts by another property, highest first.</summary>
@@ -195,7 +196,7 @@ namespace SolrCore.Linq
         public SolrQuery<TKey, TEntity> ThenByDescending<TValue>(Expression<Func<TEntity, TValue>> field)
         {
             ArgumentNullException.ThrowIfNull(field);
-            return Copy(sortFields: [.. _sortFields, CreateSortField(field, SortDirection.Desc)]);
+            return Copy(sortFields: [.. _sortFields, SortField.Create(field, SortDirection.Desc)]);
         }
 
         /// <summary>Skips the first matches.</summary>
@@ -522,12 +523,6 @@ namespace SolrCore.Linq
             }
         }
 
-        private static SortField CreateSortField(LambdaExpression field, SortDirection direction)
-        {
-            var fieldName = FieldPath.GetFieldName(field);
-            return new SortField(fieldName, direction, CanBeMissing: fieldName != IdField && FieldPath.CanBeNull(field));
-        }
-
         // A cursor resumes after the sort values of the last document, so the sort has to end on the unique id or documents with equal values would be skipped or repeated.
         private SortField[] GetCursorSortFields()
         {
@@ -564,7 +559,7 @@ namespace SolrCore.Linq
                 return Array.Empty<IQuery>();
             }
 
-            var parameters = _children.Select((child, index) => (IQuery)child.CreateFilterParameter(index)).ToList();
+            var parameters = _children.SelectMany((child, index) => child.CreateParameters(index)).Cast<IQuery>().ToList();
             if (!extraParameters.Any(parameter => parameter is FL))
             {
                 parameters.Add(CreateFieldList(AllFields));

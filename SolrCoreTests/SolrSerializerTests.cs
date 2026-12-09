@@ -272,6 +272,23 @@ namespace SolrCoreTests
             });
         }
 
+        [Test]
+        public void Deserialize_WhenChildrenComeFromASubquery_ReadsTheDocuments()
+        {
+            var json = "{\"list\":{\"numFound\":3,\"start\":1,\"numFoundExact\":true,\"docs\":[{\"id\":\"b\"},{\"id\":\"c\"}]},"
+                + "\"array\":{\"numFound\":1,\"start\":0,\"docs\":[{\"id\":\"d\"}]},"
+                + "\"readOnly\":{\"numFound\":0,\"start\":0,\"docs\":[]}}";
+
+            var result = _serializer.Deserialize<ParentSample>(json);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result?.List?.Select(child => child.Id), Is.EqualTo(new[] { "b", "c" }));
+                Assert.That(result?.Array?.Select(child => child.Id), Is.EqualTo(new[] { "d" }));
+                Assert.That(result?.ReadOnly, Is.Null);
+            });
+        }
+
         public class ParentSample
         {
             [SolrFieldName("list")]

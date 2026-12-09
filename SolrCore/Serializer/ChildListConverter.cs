@@ -8,9 +8,13 @@ namespace SolrCore.Serializer
     using System.Text.Json.Serialization;
     using Linq;
 
-    // Solr's [child] transformer sends a single nested document as an object instead of a list with one item.
-    internal sealed class SingleChildListConverter<TList, TChild> : JsonConverter<TList>
+    // Reads nested documents however Solr sends them. The [child] transformer sends a single child as an object instead of a list with one item,
+    // and the [subquery] transformer sends the children inside a search result: { "numFound": 2, "docs": [...] }.
+    internal sealed class ChildListConverter<TList, TChild> : JsonConverter<TList>
     {
+        private const string CountProperty = "numFound";
+        private const string DocumentsProperty = "docs";
+
         public override TList? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             if (reader.TokenType != JsonTokenType.StartObject)
@@ -18,7 +22,15 @@ namespace SolrCore.Serializer
                 return JsonSerializer.Deserialize<TList>(ref reader, options);
             }
 
-            var child = JsonSerializer.Deserialize<TChild>(ref reader, options);
+            using var document = JsonDocument.ParseValue(ref reader);
+            var value = document.RootElement;
+            if (value.TryGetProperty(CountProperty, out _) && value.TryGetProperty(DocumentsProperty, out var documents) && documents.ValueKind == JsonValueKind.Array)
+            {
+                // [child] leaves the property out when no child matches, so an empty search result reads as null too.
+                return documents.GetArrayLength() == 0 ? default : documents.Deserialize<TList>(options);
+            }
+
+            var child = value.Deserialize<TChild>(options);
             return JsonSerializer.SerializeToElement(new[] { child }, options).Deserialize<TList>(options);
         }
 
@@ -28,14 +40,14 @@ namespace SolrCore.Serializer
         }
     }
 
-    internal static class SingleChildListConverter
+    internal static class ChildListConverter
     {
         public static JsonConverter? CreateFor(Type propertyType)
         {
             var childType = GetChildType(propertyType);
             return childType == null
                 ? null
-                : (JsonConverter?)Activator.CreateInstance(typeof(SingleChildListConverter<,>).MakeGenericType(propertyType, childType));
+                : (JsonConverter?)Activator.CreateInstance(typeof(ChildListConverter<,>).MakeGenericType(propertyType, childType));
         }
 
         // Only lists of documents: lists of values like strings or numbers always come back from Solr as arrays.

@@ -129,13 +129,16 @@ namespace SolrCore.Linq
         /// <typeparam name="TEntity">The document class.</typeparam>
         /// <typeparam name="TChild">The nested document class.</typeparam>
         /// <param name="repository">The repository to search.</param>
-        /// <param name="children">The property that holds the nested documents, like <c>item =&gt; item.Parts</c>.</param>
+        /// <param name="children">
+        /// The property that holds the nested documents, like <c>item =&gt; item.Parts</c>. To sort or page the children, add Where, OrderBy, ThenBy, Skip and Take,
+        /// like <c>item =&gt; item.Parts.OrderBy(part =&gt; part.Price).Take(5)</c>.
+        /// </param>
         /// <param name="filter">Which children to return. Leave it out to return them all.</param>
         /// <param name="limit">The most children to return for each result. Leave it out to return them all.</param>
         /// <returns>A new query.</returns>
         /// <exception cref="ArgumentException">The property holds values like strings or numbers, not nested documents.</exception>
-        /// <exception cref="ArgumentOutOfRangeException"><paramref name="limit"/> isn't positive.</exception>
-        /// <exception cref="NotSupportedException">Part of the filter can't be turned into a Solr query.</exception>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="limit"/> or Take isn't positive, or Skip is negative.</exception>
+        /// <exception cref="NotSupportedException">Part of the filter or sort can't be turned into a Solr query, or Skip or Take comes before Where or a sort.</exception>
         public static SolrQuery<TKey, TEntity> IncludeChildren<TKey, TEntity, TChild>(this ISolrRepository<TKey, TEntity> repository, Expression<Func<TEntity, IEnumerable<TChild>?>> children, Expression<Func<TChild, bool>>? filter = null, int? limit = null)
             where TEntity : class where TKey : IEquatable<TKey>
         {

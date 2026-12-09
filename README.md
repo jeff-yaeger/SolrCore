@@ -618,10 +618,26 @@ var items = await _items
 ```
 
 - Leave out the filter to get every part, and the limit to get them all.
-- Parts come back in the order they were saved. Solr can't sort them.
+- Parts come back in the order they were saved, unless you sort them.
 - Call it once for each nested property you want. It works with ToScoredListAsync, AsAsyncEnumerable, GroupBy, and a Select that reads the parts.
 - An item with no matching parts has Parts set to null.
 - One level only: the parts' own nested documents aren't returned.
+
+**Sorting the children.** Write Where, OrderBy, OrderByDescending, ThenBy, ThenByDescending, Skip and Take on the property, the way EF Core's Include works:
+
+```csharp
+var items = await _items
+    .Where(item => item.Active)
+    .IncludeChildren(item => item.Parts.Where(part => part.Price < 20).OrderByDescending(part => part.Price).Take(5))
+    .ToListAsync();
+```
+
+- Missing values sort the way C# sorts null, and parts that tie stay in the order they were saved, like LINQ's OrderBy.
+- Put Where and the sort first, then Skip, then Take. Anything else throws NotSupportedException, because Solr can't run it in that order.
+- A sort or Skip returns at most 10,000 parts for each item unless Take asks for more. Solr's [child] transformer can't sort, so SolrCore uses [subquery], which runs a small search for each item. On SolrCloud, Solr reserves memory for every part a subquery could return, and asking for millions crashes it, so keep Take to what you need.
+- Without a sort or Skip, SolrCore still uses [child], so there's no ceiling: Where and Take work like the filter and limit.
+- If Parts is nullable, write `item.Parts!.OrderBy(...)` to quiet the compiler. SolrCore never runs the lambda, so the `!` is safe.
+- Sorted parts need the default serializer, which reads Solr's subquery results. A serializer of your own has to read `{ "numFound": 3, "docs": [...] }` into the list.
 
 **Finding the children of a parent.** ChildOf returns the parts of the item you pick with parents. Filter the parts themselves with FQ.
 

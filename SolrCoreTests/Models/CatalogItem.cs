@@ -32,5 +32,8 @@ namespace SolrCoreTests.Models
 
         [SolrFieldName("parts")]
         public List<CatalogPart>? Parts { get; set; }
+
+        [SolrFieldName("accessories")]
+        public List<CatalogPart>? Accessories { get; set; }
     }
 }

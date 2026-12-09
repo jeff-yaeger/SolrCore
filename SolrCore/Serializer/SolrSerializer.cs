@@ -23,7 +23,7 @@ namespace SolrCore.Serializer
             Converters = { new SolrUpdateConverter(), new SolrDateTimeConverter(), new SolrDateOnlyConverter() },
             TypeInfoResolver = new DefaultJsonTypeInfoResolver
             {
-                Modifiers = { ChangeToSolrName, ReadSingleChildAsList }
+                Modifiers = { ChangeToSolrName, ReadChildLists }
             }
         };
 
@@ -50,11 +50,11 @@ namespace SolrCore.Serializer
             }
         }
 
-        private static void ReadSingleChildAsList(JsonTypeInfo typeInfo)
+        private static void ReadChildLists(JsonTypeInfo typeInfo)
         {
             foreach (var propertyInfo in typeInfo.Properties.Where(property => property.CustomConverter == null))
             {
-                propertyInfo.CustomConverter = SingleChildListConverter.CreateFor(propertyInfo.PropertyType);
+                propertyInfo.CustomConverter = ChildListConverter.CreateFor(propertyInfo.PropertyType);
             }
         }
     }
