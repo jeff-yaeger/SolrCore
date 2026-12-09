@@ -13,6 +13,11 @@ namespace SolrCore.Repository
     using QueryBuilder;
     using Serializer;
 
+    /// <summary>
+    /// The <see cref="ISolrRepository{TKey, TEntity}"/> that <see cref="SolrCoreBuilder.AddSolrRepository{TKey, TEntity}(string)"/> registers.
+    /// </summary>
+    /// <typeparam name="TKey">The type of the document id.</typeparam>
+    /// <typeparam name="TEntity">The class a document is read into and written from.</typeparam>
     public class SolrRepository<TKey, TEntity> : ISolrRepository<TKey, TEntity> where TEntity : class where TKey : IEquatable<TKey>
     {
         private const string IdField = "id";
@@ -23,6 +28,15 @@ namespace SolrCore.Repository
         private readonly ISolrConnection _solrConnection;
         private readonly ISolrWriteInterceptor _writeInterceptor;
 
+        /// <summary>
+        /// Creates a repository for one core. Use <see cref="SolrCoreBuilder.AddSolrRepository{TKey, TEntity}(string)"/> rather than calling this yourself.
+        /// </summary>
+        /// <param name="options">The core and its defaults.</param>
+        /// <param name="solrConnection">Sends requests to the Solr server.</param>
+        /// <param name="serializer">Turns documents into JSON and back.</param>
+        /// <param name="writeInterceptor">Runs before every write.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="options"/> or its default commit is null.</exception>
+        /// <exception cref="ArgumentException">The core name is empty.</exception>
         public SolrRepository(SolrRepositoryOptions options,
             ISolrConnection solrConnection,
             ISolrSerializer serializer,
@@ -40,11 +54,13 @@ namespace SolrCore.Repository
             RuntimeHelpers.RunClassConstructor(typeof(TEntity).TypeHandle);
         }
 
+        /// <inheritdoc />
         public async Task AddAsync(TEntity item, SolrCommit? commit = null, CancellationToken cancellationToken = default)
         {
             await AddRangeAsync(new[] { item }, commit, cancellationToken).ConfigureAwait(false);
         }
 
+        /// <inheritdoc />
         public async Task AddRangeAsync(IEnumerable<TEntity> items, SolrCommit? commit = null, CancellationToken cancellationToken = default)
         {
             var documents = items.ToArray();
@@ -64,36 +80,62 @@ namespace SolrCore.Repository
             await PostAsync(_serializer.Serialize(documents), commit, cancellationToken).ConfigureAwait(false);
         }
 
+        /// <inheritdoc />
         public async Task<SolrResponse<TEntity>> GetAsync(QueryBuilder query, bool ignoreDefaultQueries = false, CancellationToken cancellationToken = default)
         {
             return await GetAsync<TEntity>(query, ignoreDefaultQueries, cancellationToken).ConfigureAwait(false);
         }
 
+        /// <inheritdoc />
         public async Task<SolrResponse<TResult>> GetAsync<TResult>(QueryBuilder query, bool ignoreDefaultQueries = false, CancellationToken cancellationToken = default) where TResult : class
         {
             return await QueryAsync<TResult>(query, CreateBuilder(ignoreDefaultQueries), cancellationToken).ConfigureAwait(false);
         }
 
+        /// <inheritdoc />
+        public async Task<SolrResponse<TEntity>> GetByIdAsync(string id, bool ignoreDefaultQueries = false, CancellationToken cancellationToken = default)
+        {
+            var query = GetByIdQuery<TEntity>(id);
+            return await GetAsync<TEntity>(query, ignoreDefaultQueries, cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        public async Task<SolrResponse<TResult>> GetByIdAsync<TResult>(string id, bool ignoreDefaultQueries = false, CancellationToken cancellationToken = default) where TResult : class
+        {
+            var query = GetByIdQuery<TResult>(id);
+            return await QueryAsync<TResult>(query, CreateBuilder(ignoreDefaultQueries), cancellationToken).ConfigureAwait(false);
+        }
+
+        private static QueryBuilder GetByIdQuery<TResult>(string id) where TResult : class
+        {
+            return new QueryBuilder(new Q(new ByField(IdField, id)));
+        }
+
+        /// <inheritdoc />
         public async Task UpdateAsync(TEntity item, SolrCommit? commit = null, CancellationToken cancellationToken = default)
         {
             await UpdateRangeAsync<TEntity>(new[] { item }, commit, cancellationToken).ConfigureAwait(false);
         }
 
+        /// <inheritdoc />
         public async Task UpdateAsync<TUpdate>(TUpdate item, SolrCommit? commit = null, CancellationToken cancellationToken = default) where TUpdate : class
         {
             await UpdateRangeAsync<TUpdate>(new[] { item }, commit, cancellationToken).ConfigureAwait(false);
         }
 
+        /// <inheritdoc />
         public async Task UpdateRangeAsync(IEnumerable<TEntity> items, SolrCommit? commit = null, CancellationToken cancellationToken = default)
         {
             await UpdateRangeAsync<TEntity>(items, commit, cancellationToken).ConfigureAwait(false);
         }
 
+        /// <inheritdoc />
         public async Task UpdateRangeAsync<TUpdate>(IEnumerable<TUpdate> items, SolrCommit? commit = null, CancellationToken cancellationToken = default) where TUpdate : class
         {
             await WriteAsync(items.ToArray(), SolrWriteAction.Update, commit, cancellationToken).ConfigureAwait(false);
         }
 
+        /// <inheritdoc />
         public async Task DeleteAsync<TDelete>(TKey id, SolrCommit? commit = null, CancellationToken cancellationToken = default) where TDelete : class, ISolrDocument<TKey>, new()
         {
             if (IsDeletedByUpdate<TDelete>())
@@ -105,6 +147,7 @@ namespace SolrCore.Repository
             await PostAsync(_serializer.Serialize(new Delete { Value = new[] { id } }), commit, cancellationToken).ConfigureAwait(false);
         }
 
+        /// <inheritdoc />
         public async Task DeleteAsync<TDelete>(Query query, SolrCommit? commit = null, CancellationToken cancellationToken = default) where TDelete : class, ISolrDocument<TKey>, new()
         {
             if (IsDeletedByUpdate<TDelete>())
@@ -114,9 +157,11 @@ namespace SolrCore.Repository
                 return;
             }
 
-            await PostDeleteQueryAsync(query.Render(CreateBuilder()), commit, cancellationToken).ConfigureAwait(false);
+            var deleteQuery = NestedDocuments<TDelete>.CanExist ? new DeleteWithChildrenQuery(query) : query;
+            await PostDeleteQueryAsync(deleteQuery.Render(CreateBuilder()), commit, cancellationToken).ConfigureAwait(false);
         }
 
+        /// <inheritdoc />
         public async Task DeleteAllAsync<TDelete>(SolrCommit? commit = null, CancellationToken cancellationToken = default) where TDelete : class, ISolrDocument<TKey>, new()
         {
             if (IsDeletedByUpdate<TDelete>())

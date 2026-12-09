@@ -5,10 +5,14 @@ namespace SolrCore.Facets
     using QueryBuilder;
     using SolrCore.Query;
 
+    /// <summary>Counts the documents that match a query, and works out its sub-facets over them.</summary>
     public sealed class QueryFacet : Facet
     {
         private readonly IQuery _query;
 
+        /// <summary>Creates the facet.</summary>
+        /// <param name="name">The name the results come back under.</param>
+        /// <param name="query">The documents to count.</param>
         public QueryFacet(string name, IQuery query)
             : base(name)
         {

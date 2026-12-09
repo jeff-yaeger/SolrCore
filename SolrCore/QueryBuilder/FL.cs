@@ -3,11 +3,14 @@ namespace SolrCore.QueryBuilder
     using System.Collections.Generic;
     using SolrCore.Query;
 
+    /// <summary>The fields to return, Solr's <c>fl</c> parameter. Without <see cref="Fields"/> it returns every stored field. Add <see cref="Child"/> to return nested documents.</summary>
     public class FL : Query
     {
         private readonly FieldsBase? _fields;
         private readonly IList<IQuery> _queries = new List<IQuery>();
 
+        /// <summary>Creates the field list.</summary>
+        /// <param name="queries">A <see cref="Fields"/> or <see cref="Fields{T}"/>, and transformers such as <see cref="Child"/>.</param>
         public FL(params IQuery[] queries)
         {
             foreach (var query in queries)
@@ -23,11 +26,13 @@ namespace SolrCore.QueryBuilder
             }
         }
 
+        /// <inheritdoc />
         public override string Render(Builder dto)
         {
             return Render(Build, dto);
         }
 
+        /// <inheritdoc />
         public override void Build(Builder dto)
         {
             dto.Sb.Append("fl=");

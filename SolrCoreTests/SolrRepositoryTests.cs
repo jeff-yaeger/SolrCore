@@ -102,6 +102,26 @@ namespace SolrCoreTests
         }
 
         [Test]
+        public async Task DeleteAsync_WithAQueryOnATypeWithoutNestedDocuments_SendsJustThatQuery()
+        {
+            var repository = CreateRepository<PlainItem>();
+
+            await repository.DeleteAsync<PlainItem>(new ByField(nameof(PlainItem.Name), "name"));
+
+            Assert.That(_connection.Posted.Single(), Is.EqualTo("{\"delete\":{\"query\":\"name_s:name\"}}"));
+        }
+
+        [Test]
+        public async Task DeleteAsync_WithAQueryOnATypeWithNestedDocuments_AlsoDeletesTheChildrenOfMatchingParents()
+        {
+            var repository = CreateRepository<CatalogItem>();
+
+            await repository.DeleteAsync<CatalogItem>(new ByField(nameof(CatalogItem.Name), "O'Brien"));
+
+            Assert.That(_connection.Posted.Single(), Is.EqualTo(@"{""delete"":{""query"":""(name_s:O'Brien) OR {!child of=\""*:* -_nest_path_:*\"" v='+(name_s:O\\'Brien) +(*:* -_nest_path_:*)'}""}}"));
+        }
+
+        [Test]
         public async Task DeleteAsync_WhenQueryMatchesSoftDeleteItems_SendsActiveFalseForEachMatch()
         {
             _connection.QueryResponse = TwoMatchingIds;

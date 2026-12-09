@@ -7,6 +7,10 @@ namespace SolrCore.Serializer
     using System.Text.Json.Serialization.Metadata;
     using Models;
 
+    /// <summary>
+    /// The default <see cref="ISolrSerializer"/>, built on System.Text.Json. It uses <see cref="Models.SolrFieldNameAttribute"/> names, leaves out null values,
+    /// writes dates the way Solr reads them, and reads property names without regard to case.
+    /// </summary>
     public class SolrSerializer : ISolrSerializer
     {
         private readonly JsonSerializerOptions _options = new JsonSerializerOptions
@@ -21,11 +25,13 @@ namespace SolrCore.Serializer
             }
         };
 
+        /// <inheritdoc />
         public string Serialize<TValue>(TValue value)
         {
             return JsonSerializer.Serialize(value, _options);
         }
 
+        /// <inheritdoc />
         public TValue? Deserialize<TValue>(string json)
         {
             return JsonSerializer.Deserialize<TValue>(json, _options);

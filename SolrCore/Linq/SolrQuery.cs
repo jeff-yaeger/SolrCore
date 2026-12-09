@@ -14,6 +14,12 @@ namespace SolrCore.Linq
     using SolrCore.Query;
     using SolrCore.QueryBuilder;
 
+    /// <summary>
+    /// A LINQ search of a repository. Start one with <c>Where</c>, <c>Search</c> or <c>Query()</c> on the repository. Each method returns a new query,
+    /// and nothing is sent to Solr until a method ending in Async runs it.
+    /// </summary>
+    /// <typeparam name="TKey">The type of the document id.</typeparam>
+    /// <typeparam name="TEntity">The document class.</typeparam>
     public sealed class SolrQuery<TKey, TEntity> where TEntity : class where TKey : IEquatable<TKey>
     {
         internal const int DefaultPageSize = 1000;
@@ -50,6 +56,11 @@ namespace SolrCore.Linq
             _ignoreDefaultQueries = ignoreDefaultQueries;
         }
 
+        /// <summary>Filters the results without changing their scores. Solr caches filters, so use Where for conditions that repeat.</summary>
+        /// <param name="predicate">The condition, like <c>item =&gt; item.Price &lt; 20</c>.</param>
+        /// <param name="tag">A tag for the filter, so a facet can leave it out with its excludeTag.</param>
+        /// <returns>A new query. This one isn't changed.</returns>
+        /// <exception cref="NotSupportedException">Part of the condition can't be turned into a Solr query.</exception>
         public SolrQuery<TKey, TEntity> Where(Expression<Func<TEntity, bool>> predicate, string? tag = null)
         {
             ArgumentNullException.ThrowIfNull(predicate);
@@ -57,6 +68,10 @@ namespace SolrCore.Linq
             return filter is AllQuery ? this : Where(filter, tag);
         }
 
+        /// <summary>Filters the results with a SolrCore query, for syntax LINQ can't write.</summary>
+        /// <param name="filter">The filter.</param>
+        /// <param name="tag">A tag for the filter, so a facet can leave it out with its excludeTag.</param>
+        /// <returns>A new query. This one isn't changed.</returns>
         public SolrQuery<TKey, TEntity> Where(Query filter, string? tag = null)
         {
             ArgumentNullException.ThrowIfNull(filter);
@@ -64,6 +79,10 @@ namespace SolrCore.Linq
             return Copy(filters: [.. _filters, filterQuery]);
         }
 
+        /// <summary>Adds a condition to the main query, so it counts toward the relevance score. Use it for what the user typed.</summary>
+        /// <param name="predicate">The condition, like <c>item =&gt; item.Price &lt; 20</c>.</param>
+        /// <returns>A new query. This one isn't changed.</returns>
+        /// <exception cref="NotSupportedException">Part of the condition can't be turned into a Solr query.</exception>
         public SolrQuery<TKey, TEntity> Search(Expression<Func<TEntity, bool>> predicate)
         {
             ArgumentNullException.ThrowIfNull(predicate);
@@ -71,79 +90,162 @@ namespace SolrCore.Linq
             return query is AllQuery ? this : Search(query);
         }
 
+        /// <summary>Adds a SolrCore query to the main query, so it counts toward the relevance score.</summary>
+        /// <param name="query">The query.</param>
+        /// <returns>A new query. This one isn't changed.</returns>
         public SolrQuery<TKey, TEntity> Search(Query query)
         {
             ArgumentNullException.ThrowIfNull(query);
             return Copy(searches: [.. _searches, query]);
         }
 
+        /// <summary>Finds the documents whose vector property is nearest to a vector.</summary>
+        /// <typeparam name="TValue">The type of the property.</typeparam>
+        /// <param name="field">The vector property.</param>
+        /// <param name="vector">The vector to compare with.</param>
+        /// <param name="topK">How many nearest documents to find.</param>
+        /// <returns>A new query. This one isn't changed.</returns>
         public SolrQuery<TKey, TEntity> SearchNearest<TValue>(Expression<Func<TEntity, TValue>> field, IReadOnlyList<float> vector, int topK = 10)
         {
             ArgumentNullException.ThrowIfNull(field);
             return Search(new Knn(FieldPath.GetFieldName(field), vector, topK));
         }
 
+        /// <summary>Sorts by a property, lowest first, replacing any earlier sort. Documents without a value come first, the way C# sorts null.</summary>
+        /// <typeparam name="TValue">The type of the property.</typeparam>
+        /// <param name="field">The property, like <c>item =&gt; item.Price</c>.</param>
+        /// <returns>A new query. This one isn't changed.</returns>
         public SolrQuery<TKey, TEntity> OrderBy<TValue>(Expression<Func<TEntity, TValue>> field)
         {
             ArgumentNullException.ThrowIfNull(field);
             return Copy(sortFields: [CreateSortField(field, SortDirection.Asc)]);
         }
 
+        /// <summary>Sorts by a property, highest first, replacing any earlier sort. Documents without a value come last, the way C# sorts null.</summary>
+        /// <typeparam name="TValue">The type of the property.</typeparam>
+        /// <param name="field">The property, like <c>item =&gt; item.Price</c>.</param>
+        /// <returns>A new query. This one isn't changed.</returns>
         public SolrQuery<TKey, TEntity> OrderByDescending<TValue>(Expression<Func<TEntity, TValue>> field)
         {
             ArgumentNullException.ThrowIfNull(field);
             return Copy(sortFields: [CreateSortField(field, SortDirection.Desc)]);
         }
 
+        /// <summary>Sorts documents that tie on the earlier sorts by another property, lowest first.</summary>
+        /// <typeparam name="TValue">The type of the property.</typeparam>
+        /// <param name="field">The property, like <c>item =&gt; item.Price</c>.</param>
+        /// <returns>A new query. This one isn't changed.</returns>
         public SolrQuery<TKey, TEntity> ThenBy<TValue>(Expression<Func<TEntity, TValue>> field)
         {
             ArgumentNullException.ThrowIfNull(field);
             return Copy(sortFields: [.. _sortFields, CreateSortField(field, SortDirection.Asc)]);
         }
 
+        /// <summary>Sorts documents that tie on the earlier sorts by another property, highest first.</summary>
+        /// <typeparam name="TValue">The type of the property.</typeparam>
+        /// <param name="field">The property, like <c>item =&gt; item.Price</c>.</param>
+        /// <returns>A new query. This one isn't changed.</returns>
         public SolrQuery<TKey, TEntity> ThenByDescending<TValue>(Expression<Func<TEntity, TValue>> field)
         {
             ArgumentNullException.ThrowIfNull(field);
             return Copy(sortFields: [.. _sortFields, CreateSortField(field, SortDirection.Desc)]);
         }
 
+        /// <summary>Skips the first matches.</summary>
+        /// <param name="count">How many to skip.</param>
+        /// <returns>A new query. This one isn't changed.</returns>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is negative.</exception>
         public SolrQuery<TKey, TEntity> Skip(int count)
         {
             ArgumentOutOfRangeException.ThrowIfNegative(count);
             return Copy(start: count);
         }
 
+        /// <summary>Returns at most this many matches. Without it, the repository's default rows are used.</summary>
+        /// <param name="count">How many to return.</param>
+        /// <returns>A new query. This one isn't changed.</returns>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is negative.</exception>
         public SolrQuery<TKey, TEntity> Take(int count)
         {
             ArgumentOutOfRangeException.ThrowIfNegative(count);
             return Copy(rows: count);
         }
 
+        /// <summary>Leaves out the type's default queries, such as the soft delete check, so inactive documents are found too.</summary>
+        /// <returns>A new query. This one isn't changed.</returns>
         public SolrQuery<TKey, TEntity> IgnoreDefaultQueries()
         {
             return Copy(ignoreDefaultQueries: true);
         }
 
+        /// <summary>Counts the documents for each value of a property, most common first. The results are named after the property; read them with <c>GetBuckets(item =&gt; item.Brand)</c>.</summary>
+        /// <typeparam name="TValue">The type of the property.</typeparam>
+        /// <param name="field">The property, like <c>item =&gt; item.Price</c>.</param>
+        /// <param name="limit">How many values to return, or <see cref="Facets.TermsFacet.AllValues"/>.</param>
+        /// <param name="excludeTag">A filter tag to leave out when counting, so the other choices stay visible after one is picked.</param>
+        /// <param name="subFacets">Facets to work out inside each bucket, like <c>brand =&gt; brand.FacetStat(item =&gt; item.Price, FacetStatistic.Average)</c>.</param>
+        /// <returns>A new query. This one isn't changed.</returns>
         public SolrQuery<TKey, TEntity> FacetBy<TValue>(Expression<Func<TEntity, TValue>> field, int limit = 10, string? excludeTag = null, Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets = null)
         {
             return Facet(FacetBuilder<TEntity>.CreateTermsFacet(field, limit, excludeTag, subFacets));
         }
 
+        /// <summary>Counts the documents in ranges of a numeric property. The results are named after the property.</summary>
+        /// <typeparam name="TValue">The type of the property.</typeparam>
+        /// <param name="field">The property, like <c>item =&gt; item.Price</c>.</param>
+        /// <param name="start">The start of the first range.</param>
+        /// <param name="end">The end of the last range.</param>
+        /// <param name="gap">The size of each range.</param>
+        /// <param name="excludeTag">A filter tag to leave out when counting, so the other choices stay visible after one is picked.</param>
+        /// <param name="subFacets">Facets to work out inside each bucket, like <c>brand =&gt; brand.FacetStat(item =&gt; item.Price, FacetStatistic.Average)</c>.</param>
+        /// <returns>A new query. This one isn't changed.</returns>
         public SolrQuery<TKey, TEntity> FacetByRange<TValue>(Expression<Func<TEntity, TValue>> field, double start, double end, double gap, string? excludeTag = null, Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets = null)
         {
             return Facet(FacetBuilder<TEntity>.CreateRangeFacet(field, start, end, gap, excludeTag, subFacets));
         }
 
+        /// <summary>Counts the documents in ranges of a date property. The results are named after the property.</summary>
+        /// <typeparam name="TValue">The type of the property.</typeparam>
+        /// <param name="field">The property, like <c>item =&gt; item.Price</c>.</param>
+        /// <param name="start">The start of the first range.</param>
+        /// <param name="end">The end of the last range.</param>
+        /// <param name="gap">The size of each range in Solr date math, for example <c>+1MONTH</c>.</param>
+        /// <param name="excludeTag">A filter tag to leave out when counting, so the other choices stay visible after one is picked.</param>
+        /// <param name="subFacets">Facets to work out inside each bucket, like <c>brand =&gt; brand.FacetStat(item =&gt; item.Price, FacetStatistic.Average)</c>.</param>
+        /// <returns>A new query. This one isn't changed.</returns>
         public SolrQuery<TKey, TEntity> FacetByRange<TValue>(Expression<Func<TEntity, TValue>> field, DateTime start, DateTime end, string gap, string? excludeTag = null, Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets = null)
         {
             return Facet(FacetBuilder<TEntity>.CreateRangeFacet(field, start, end, gap, excludeTag, subFacets));
         }
 
+        /// <summary>Counts the documents that match a condition. Read the count with <c>Facets.GetCount(name)</c>.</summary>
+        /// <param name="name">The name the results come back under.</param>
+        /// <param name="predicate">The condition, like <c>item =&gt; item.Price &lt; 20</c>.</param>
+        /// <param name="excludeTag">A filter tag to leave out when counting, so the other choices stay visible after one is picked.</param>
+        /// <param name="subFacets">Facets to work out inside each bucket, like <c>brand =&gt; brand.FacetStat(item =&gt; item.Price, FacetStatistic.Average)</c>.</param>
+        /// <returns>A new query. This one isn't changed.</returns>
+        /// <exception cref="NotSupportedException">Part of the condition can't be turned into a Solr query.</exception>
         public SolrQuery<TKey, TEntity> FacetByQuery(string name, Expression<Func<TEntity, bool>> predicate, string? excludeTag = null, Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets = null)
         {
             return Facet(FacetBuilder<TEntity>.CreateQueryFacet(name, predicate, excludeTag, subFacets));
         }
 
+        /// <summary>Works out one number over the matches, such as the lowest price. It's named after what it works out, like <c>MinimumPrice</c>; read it with <c>GetStat</c>.</summary>
+        /// <typeparam name="TValue">The type of the property.</typeparam>
+        /// <param name="field">The property, like <c>item =&gt; item.Price</c>.</param>
+        /// <param name="statistic">What to work out.</param>
+        /// <param name="name">A name of your own, needed for two of the same stat on one property.</param>
+        /// <param name="excludeTag">A filter tag to leave out when counting, so the other choices stay visible after one is picked.</param>
+        /// <returns>A new query. This one isn't changed.</returns>
+        public SolrQuery<TKey, TEntity> FacetStat<TValue>(Expression<Func<TEntity, TValue>> field, FacetStatistic statistic, string? name = null, string? excludeTag = null)
+        {
+            return Facet(FacetBuilder<TEntity>.CreateStatFacet(field, statistic, name, excludeTag));
+        }
+
+        /// <summary>Adds a facet built with the classes in <c>SolrCore.Facets</c>.</summary>
+        /// <param name="facet">The facet.</param>
+        /// <returns>A new query. This one isn't changed.</returns>
+        /// <exception cref="ArgumentException">Another facet has the same name.</exception>
         public SolrQuery<TKey, TEntity> Facet(Facet facet)
         {
             ArgumentNullException.ThrowIfNull(facet);
@@ -151,6 +253,12 @@ namespace SolrCore.Linq
             return Copy(facets: [.. _facets, facet]);
         }
 
+        /// <summary>Highlights matches in a property. Read the snippets with <c>GetSnippets</c>.</summary>
+        /// <typeparam name="TValue">The type of the property.</typeparam>
+        /// <param name="field">The property, like <c>item =&gt; item.Price</c>.</param>
+        /// <param name="snippets">The most snippets to return for each document.</param>
+        /// <param name="fragmentSize">About how many characters each snippet has. 0 returns the whole field.</param>
+        /// <returns>A new query. This one isn't changed.</returns>
         public SolrQuery<TKey, TEntity> Highlight<TValue>(Expression<Func<TEntity, TValue>> field, int snippets = 1, int fragmentSize = 100)
         {
             ArgumentNullException.ThrowIfNull(field);
@@ -158,12 +266,46 @@ namespace SolrCore.Linq
             return Copy(highlights: [.. _highlights.Where(existing => existing.FieldName != highlight.FieldName), highlight]);
         }
 
+        /// <summary>
+        /// Groups the matches by a property's value. Skip and Take then count groups. On SolrCloud, a group can be missing documents
+        /// and the group count can be too high, unless every document with the same value is on the same shard.
+        /// </summary>
+        /// <typeparam name="TValue">The type of the property.</typeparam>
+        /// <param name="field">The property, like <c>item =&gt; item.Price</c>.</param>
+        /// <param name="perGroup">How many documents to return in each group.</param>
+        /// <returns>A query that returns groups.</returns>
         public SolrGroupQuery<TKey, TEntity> GroupBy<TValue>(Expression<Func<TEntity, TValue>> field, int perGroup = 1)
         {
             ArgumentNullException.ThrowIfNull(field);
             return new SolrGroupQuery<TKey, TEntity>(this, FieldPath.GetFieldName(field), perGroup);
         }
 
+        internal ISolrRepository<TKey, TEntity> Repository
+        {
+            get
+            {
+                return _repository;
+            }
+        }
+
+        internal Query GetDeleteQuery()
+        {
+            if (_start.HasValue || _rows.HasValue)
+            {
+                throw new InvalidOperationException("Skip and Take can't be used with DeleteAsync, because Solr deletes every match. Narrow the matches with Where instead.");
+            }
+
+            var clauses = _searches.Concat(_filters.SelectMany(filter => filter.FilterQueries)).ToArray();
+            if (clauses.Length == 0)
+            {
+                throw new InvalidOperationException("DeleteAsync needs a Where or Search, so a query can't delete every document by accident. To delete every document, use DeleteAllAsync.");
+            }
+
+            return new AndOperator(clauses);
+        }
+
+        /// <summary>Builds the search without running it, to see what's sent or to change it.</summary>
+        /// <returns>The search.</returns>
         public QueryBuilder ToQueryBuilder()
         {
             return ToQueryBuilder(Array.Empty<IQuery>());
@@ -201,46 +343,82 @@ namespace SolrCore.Linq
             return new QueryBuilder(parameters.ToArray());
         }
 
+        /// <summary>Runs the search and returns everything Solr sent back, including facets and highlighting.</summary>
+        /// <param name="cancellationToken">Cancels the search.</param>
+        /// <returns>The response.</returns>
+        /// <exception cref="SolrException">Solr rejected the search.</exception>
         public async Task<SolrResponse<TEntity>> ToResponseAsync(CancellationToken cancellationToken = default)
         {
             return await GetAsync(ToQueryBuilder(), cancellationToken).ConfigureAwait(false);
         }
 
+        /// <summary>Runs the search and returns the documents.</summary>
+        /// <param name="cancellationToken">Cancels the search.</param>
+        /// <returns>The documents.</returns>
+        /// <exception cref="SolrException">Solr rejected the search.</exception>
         public async Task<List<TEntity>> ToListAsync(CancellationToken cancellationToken = default)
         {
             var response = await ToResponseAsync(cancellationToken).ConfigureAwait(false);
             return response.Response.Docs;
         }
 
+        /// <summary>Runs the search for one document.</summary>
+        /// <param name="cancellationToken">Cancels the search.</param>
+        /// <returns>The first document, or null when nothing matches.</returns>
+        /// <exception cref="SolrException">Solr rejected the search.</exception>
         public async Task<TEntity?> FirstOrDefaultAsync(CancellationToken cancellationToken = default)
         {
             var firstPage = await Take(1).ToListAsync(cancellationToken).ConfigureAwait(false);
             return firstPage.FirstOrDefault();
         }
 
+        /// <summary>Counts the matches without returning any documents.</summary>
+        /// <param name="cancellationToken">Cancels the search.</param>
+        /// <returns>How many documents match.</returns>
+        /// <exception cref="SolrException">Solr rejected the search.</exception>
         public async Task<long> CountAsync(CancellationToken cancellationToken = default)
         {
             var response = await Take(0).ToResponseAsync(cancellationToken).ConfigureAwait(false);
             return response.Response.NumFound;
         }
 
+        /// <summary>Checks whether anything matches.</summary>
+        /// <param name="cancellationToken">Cancels the search.</param>
+        /// <returns>True when at least one document matches.</returns>
+        /// <exception cref="SolrException">Solr rejected the search.</exception>
         public async Task<bool> AnyAsync(CancellationToken cancellationToken = default)
         {
             var count = await CountAsync(cancellationToken).ConfigureAwait(false);
             return count > 0;
         }
 
+        /// <summary>
+        /// Reads every match, a page at a time, with Solr's cursor paging. Take limits the total. The sort gets the id added, which cursor paging needs.
+        /// </summary>
+        /// <param name="pageSize">How many documents to ask for in each request.</param>
+        /// <param name="cancellationToken">Cancels the search.</param>
+        /// <returns>The documents, read as they're needed.</returns>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="pageSize"/> isn't positive.</exception>
+        /// <exception cref="InvalidOperationException">The query uses Skip, which cursor paging can't do.</exception>
         public IAsyncEnumerable<TEntity> AsAsyncEnumerable(int pageSize = DefaultPageSize, CancellationToken cancellationToken = default)
         {
             return AsAsyncEnumerable(pageSize, Array.Empty<IQuery>(), cancellationToken);
         }
 
+        /// <summary>Returns something made from each document rather than the document. Solr is only asked for the properties the selector uses, when SolrCore can tell which they are.</summary>
+        /// <typeparam name="TResult">What the selector makes.</typeparam>
+        /// <param name="selector">Makes the result from a document, like <c>item =&gt; new { item.Id, item.Name }</c>.</param>
+        /// <returns>A query that returns the results.</returns>
         public SolrSelectQuery<TKey, TEntity, TResult> Select<TResult>(Expression<Func<TEntity, TResult>> selector)
         {
             ArgumentNullException.ThrowIfNull(selector);
             return new SolrSelectQuery<TKey, TEntity, TResult>(this, selector.Compile(), SelectedFields.Find(selector));
         }
 
+        /// <summary>Runs the search and returns the documents with their relevance scores.</summary>
+        /// <param name="cancellationToken">Cancels the search.</param>
+        /// <returns>The documents and scores.</returns>
+        /// <exception cref="SolrException">Solr rejected the search.</exception>
         public async Task<List<ScoredDocument<TEntity>>> ToScoredListAsync(CancellationToken cancellationToken = default)
         {
             var query = ToQueryBuilder(new FL(new Fields(AllFields, ScoreField)));

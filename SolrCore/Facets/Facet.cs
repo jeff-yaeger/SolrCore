@@ -6,6 +6,7 @@ namespace SolrCore.Facets
     using System.Text.Json;
     using QueryBuilder;
 
+    /// <summary>A JSON facet, added to a search with <see cref="T:SolrCore.QueryBuilder.JsonFacet"/> or inside another facet's <see cref="SubFacets"/>.</summary>
     public abstract class Facet
     {
         private readonly string? _excludeTag;
@@ -17,8 +18,13 @@ namespace SolrCore.Facets
             Name = name;
         }
 
+        /// <summary>The name the results come back under. Facets side by side need different names.</summary>
         public string Name { get; }
 
+        /// <summary>
+        /// A filter tag to leave out when counting this facet, so the other choices stay visible after the user picks one. Tag the filter with <see cref="T:SolrCore.QueryBuilder.TaggedFQ"/>.
+        /// </summary>
+        /// <exception cref="ArgumentException">The tag has characters Solr can't use in a tag.</exception>
         public string? ExcludeTag
         {
             get
@@ -33,6 +39,8 @@ namespace SolrCore.Facets
             }
         }
 
+        /// <summary>Facets worked out inside each bucket of this one.</summary>
+        /// <exception cref="ArgumentException">Two of them have the same name.</exception>
         public IReadOnlyList<Facet> SubFacets
         {
             get

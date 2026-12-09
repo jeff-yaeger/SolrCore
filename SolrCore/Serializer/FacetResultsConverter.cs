@@ -2,6 +2,7 @@ namespace SolrCore.Serializer
 {
     using System;
     using System.Collections.Generic;
+    using System.Globalization;
     using System.Linq;
     using System.Text.Json;
     using System.Text.Json.Serialization;
@@ -16,7 +17,7 @@ namespace SolrCore.Serializer
         public override FacetResults Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             using var document = JsonDocument.ParseValue(ref reader);
-            return ReadResults(document.RootElement);
+            return ReadResults(document.RootElement, isBucket: false);
         }
 
         public override void Write(Utf8JsonWriter writer, FacetResults value, JsonSerializerOptions options)
@@ -27,16 +28,29 @@ namespace SolrCore.Serializer
             writer.WriteEndObject();
         }
 
-        private static FacetResults ReadResults(JsonElement results)
+        private static FacetResults ReadResults(JsonElement results, bool isBucket)
         {
             var count = 0L;
             var buckets = new Dictionary<string, IReadOnlyList<FacetBucket>>();
             var queryFacets = new Dictionary<string, FacetResults>();
+            var stats = new Dictionary<string, string>();
             foreach (var property in results.EnumerateObject())
             {
                 if (property.NameEquals(CountProperty))
                 {
                     count = property.Value.GetInt64();
+                }
+                else if (isBucket && property.NameEquals(ValueProperty))
+                {
+                    continue;
+                }
+                else if (property.Value.ValueKind == JsonValueKind.Number)
+                {
+                    stats[property.Name] = property.Value.GetRawText();
+                }
+                else if (property.Value.ValueKind == JsonValueKind.String)
+                {
+                    stats[property.Name] = property.Value.GetString() ?? string.Empty;
                 }
                 else if (property.Value.ValueKind == JsonValueKind.Object && property.Value.TryGetProperty(BucketsProperty, out var bucketArray))
                 {
@@ -44,11 +58,11 @@ namespace SolrCore.Serializer
                 }
                 else if (property.Value.ValueKind == JsonValueKind.Object && property.Value.TryGetProperty(CountProperty, out _))
                 {
-                    queryFacets[property.Name] = ReadResults(property.Value);
+                    queryFacets[property.Name] = ReadResults(property.Value, isBucket: false);
                 }
             }
 
-            return new FacetResults(count, buckets, queryFacets);
+            return new FacetResults(count, buckets, queryFacets, stats);
         }
 
         // A bucket holds its value and count, plus the results of any facets nested inside it.
@@ -56,10 +70,10 @@ namespace SolrCore.Serializer
         {
             var value = bucket.GetProperty(ValueProperty);
             var text = value.ValueKind == JsonValueKind.String ? value.GetString() ?? string.Empty : value.GetRawText();
-            var hasNestedFacets = bucket.EnumerateObject().Any(property => property.Value.ValueKind == JsonValueKind.Object);
+            var hasNestedFacets = bucket.EnumerateObject().Any(property => !property.NameEquals(ValueProperty) && !property.NameEquals(CountProperty));
             return new FacetBucket(text, bucket.GetProperty(CountProperty).GetInt64())
             {
-                Facets = hasNestedFacets ? ReadResults(bucket) : FacetResults.Empty
+                Facets = hasNestedFacets ? ReadResults(bucket, isBucket: true) : FacetResults.Empty
             };
         }
 
@@ -80,6 +94,19 @@ namespace SolrCore.Serializer
 
                 writer.WriteEndArray();
                 writer.WriteEndObject();
+            }
+
+            foreach (var (name, text) in results.Stats)
+            {
+                writer.WritePropertyName(name);
+                if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out _))
+                {
+                    writer.WriteRawValue(text);
+                }
+                else
+                {
+                    writer.WriteStringValue(text);
+                }
             }
 
             foreach (var (name, queryFacet) in results.QueryFacets)

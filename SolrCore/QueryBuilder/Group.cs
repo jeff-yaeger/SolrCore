@@ -4,11 +4,16 @@ namespace SolrCore.QueryBuilder
     using System.Collections.Generic;
     using System.Globalization;
 
+    /// <summary>Groups the results by a field's value, with the total number of groups.</summary>
     public class Group : MultiParameterQuery
     {
         private readonly string _fieldName;
         private readonly int _limit;
 
+        /// <summary>Creates the grouping.</summary>
+        /// <param name="fieldName">The property name, or the Solr field name.</param>
+        /// <param name="limit">How many documents to return in each group.</param>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="limit"/> is negative.</exception>
         public Group(string fieldName, int limit = 1)
         {
             ArgumentException.ThrowIfNullOrEmpty(fieldName);

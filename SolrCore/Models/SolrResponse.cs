@@ -6,26 +6,37 @@ namespace SolrCore.Models
     using Facets;
     using Grouping;
 
+    /// <summary>What Solr returned for a search.</summary>
+    /// <typeparam name="T">The class each document is read into.</typeparam>
     public class SolrResponse<T>
     {
+        /// <summary>The header of the response.</summary>
         [SolrFieldName("responseHeader")]
         public ResponseHeader ResponseHeader { get; set; } = new ResponseHeader();
 
+        /// <summary>The documents found, and how many match in all.</summary>
         [SolrFieldName("response")]
         public DocResponse<T> Response { get; set; } = new DocResponse<T>();
 
+        /// <summary>The cursor mark for the next page, when the search used one. It's the same as the one sent once there are no more pages.</summary>
         [SolrFieldName("nextCursorMark")]
         public string? NextCursorMark { get; set; }
 
+        /// <summary>The facet results, when the search asked for facets.</summary>
         [SolrFieldName("facets")]
         public FacetResults Facets { get; set; } = new FacetResults();
 
+        /// <summary>Highlighted snippets by document id, then by Solr field name. <see cref="GetSnippets(string, string)"/> is easier to use.</summary>
         [SolrFieldName("highlighting")]
         public Dictionary<string, Dictionary<string, List<string>>> Highlighting { get; set; } = new Dictionary<string, Dictionary<string, List<string>>>();
 
+        /// <summary>Groups by Solr field name, when the search grouped its results. <see cref="GetGroups(string)"/> is easier to use.</summary>
         [SolrFieldName("grouped")]
         public Dictionary<string, GroupedField<T>> Grouped { get; set; } = new Dictionary<string, GroupedField<T>>();
 
+        /// <summary>Finds the groups for a field.</summary>
+        /// <param name="fieldName">The property name, or the Solr field name.</param>
+        /// <returns>The groups, or an empty result when the search didn't group on the field.</returns>
         public GroupedField<T> GetGroups(string fieldName)
         {
             ArgumentException.ThrowIfNullOrEmpty(fieldName);
@@ -37,6 +48,10 @@ namespace SolrCore.Models
             return new GroupedField<T>();
         }
 
+        /// <summary>Finds the highlighted snippets of one field in one document.</summary>
+        /// <param name="id">The document's id.</param>
+        /// <param name="fieldName">The property name, or the Solr field name.</param>
+        /// <returns>The snippets, or an empty list when the field had nothing to highlight.</returns>
         public IReadOnlyList<string> GetSnippets(string id, string fieldName)
         {
             ArgumentNullException.ThrowIfNull(id);

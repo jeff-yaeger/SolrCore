@@ -5,7 +5,7 @@ namespace SolrCore.Linq
 
     internal sealed class ChildMatchQuery : Query
     {
-        private const string TopLevelDocuments = "*:* -_nest_path_:*";
+        internal const string TopLevelDocuments = "*:* -_nest_path_:*";
 
         private readonly string _childFieldName;
         private readonly Query? _childFilter;
@@ -25,7 +25,7 @@ namespace SolrCore.Linq
             return $"{{!parent which=\"{TopLevelDocuments}\" v='{EscapeForSingleQuotes(childBuilder.Sb.ToString())}'}}";
         }
 
-        private static string EscapeForSingleQuotes(string value)
+        internal static string EscapeForSingleQuotes(string value)
         {
             return value.Replace(@"\", @"\\").Replace("'", @"\'");
         }

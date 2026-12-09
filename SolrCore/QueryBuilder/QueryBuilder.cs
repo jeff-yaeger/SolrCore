@@ -4,6 +4,10 @@ namespace SolrCore.QueryBuilder
     using System.Linq;
     using SolrCore.Query;
 
+    /// <summary>
+    /// A whole Solr search, made from pieces such as <see cref="Q"/>, <see cref="FQ"/>, <see cref="Sort"/>, <see cref="Rows"/> and <see cref="JsonFacet"/>.
+    /// Pass it to <c>GetAsync</c>. Without a <see cref="Q"/> it matches every document.
+    /// </summary>
     public class QueryBuilder : Query
     {
         private readonly FL? _fields;
@@ -16,6 +20,8 @@ namespace SolrCore.QueryBuilder
         private readonly Sort? _sort;
         private readonly Start? _start;
 
+        /// <summary>Creates the search. When a piece such as <see cref="Rows"/> is given twice, the last one is used, except <see cref="FQ"/>, which adds up.</summary>
+        /// <param name="queries">The pieces of the search.</param>
         public QueryBuilder(params IQuery[] queries)
         {
             foreach (var query in queries)
@@ -56,11 +62,13 @@ namespace SolrCore.QueryBuilder
             _query ??= new Q(new AllQuery());
         }
 
+        /// <inheritdoc />
         public override string Render(Builder dto)
         {
             return Render(Build, dto);
         }
 
+        /// <inheritdoc />
         public override void Build(Builder dto)
         {
             dto.Sb.Append('?');
@@ -75,6 +83,9 @@ namespace SolrCore.QueryBuilder
             }
         }
 
+        /// <summary>Builds the search as Solr parameters, adding the default filters and rows from <paramref name="dto"/>.</summary>
+        /// <param name="dto">Holds the field names, default queries and default rows to use.</param>
+        /// <returns>The parameters, in the order they're sent.</returns>
         public IReadOnlyList<KeyValuePair<string, string>> BuildParameters(Builder dto)
         {
             var parameters = new List<KeyValuePair<string, string>>();

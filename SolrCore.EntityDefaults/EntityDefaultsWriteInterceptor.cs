@@ -7,15 +7,19 @@ namespace SolrCore.EntityDefaults
     using global::EntityDefaults;
     using Interceptors;
 
+    /// <summary>Runs an EbaSoft.EntityDefaults entity setter on every document before it's written to Solr. Register it with <see cref="Extensions.AddEntityDefaults{TEntitySetter}"/>.</summary>
     public sealed class EntityDefaultsWriteInterceptor : ISolrWriteInterceptor
     {
         private readonly IEntitySetter _entitySetter;
 
+        /// <summary>Creates the interceptor.</summary>
+        /// <param name="entitySetter">Fills in values such as created and updated dates.</param>
         public EntityDefaultsWriteInterceptor(IEntitySetter entitySetter)
         {
             _entitySetter = entitySetter;
         }
 
+        /// <inheritdoc />
         public async Task BeforeWriteAsync(IReadOnlyCollection<object> documents, SolrWriteAction action, CancellationToken cancellationToken)
         {
             var transactionState = ToTransactionState(action);

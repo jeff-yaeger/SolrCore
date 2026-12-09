@@ -496,6 +496,107 @@ namespace SolrCoreIntegrationTests
             });
         }
 
+        [Test]
+        public async Task FacetStat_OnEachStatistic_WorksOutWhatCSharpWorksOut()
+        {
+            var prices = _products.Where(product => product.Price.HasValue).Select(product => product.Price!.Value).ToList();
+            var quantities = _products.Where(product => product.Quantity.HasValue).Select(product => product.Quantity!.Value).ToList();
+
+            var response = await Tagged()
+                .FacetStat(product => product.Price, FacetStatistic.Minimum)
+                .FacetStat(product => product.Price, FacetStatistic.Maximum)
+                .FacetStat(product => product.Price, FacetStatistic.Average)
+                .FacetStat(product => product.Price, FacetStatistic.Sum)
+                .FacetStat(product => product.Quantity, FacetStatistic.Minimum)
+                .FacetStat(product => product.Quantity, FacetStatistic.Sum)
+                .FacetStat(product => product.Name, FacetStatistic.DistinctCount)
+                .FacetStat(product => product.Tags, FacetStatistic.DistinctCount)
+                .FacetStat(product => product.CreatedDate, FacetStatistic.Minimum, name: "firstCreated")
+                .FacetStat(product => product.CreatedDate, FacetStatistic.Maximum, name: "lastCreated")
+                .Take(0)
+                .ToResponseAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(response.GetStat(product => product.Price, FacetStatistic.Minimum), Is.EqualTo(prices.Min()));
+                Assert.That(response.GetStat(product => product.Price, FacetStatistic.Maximum), Is.EqualTo(prices.Max()));
+                Assert.That(response.GetStat(product => product.Price, FacetStatistic.Average), Is.EqualTo(prices.Average()).Within(0.000001));
+                Assert.That(response.GetStat(product => product.Price, FacetStatistic.Sum), Is.EqualTo(prices.Sum()).Within(0.000001));
+                Assert.That(response.Facets.GetStat("MinimumQuantity"), Is.EqualTo(quantities.Min()));
+                Assert.That(response.GetStat(product => product.Quantity, FacetStatistic.Sum), Is.EqualTo(quantities.Sum()));
+                Assert.That(response.GetStat(product => product.Name, FacetStatistic.DistinctCount), Is.EqualTo(_products.Select(product => product.Name).Distinct().Count()));
+                Assert.That(response.GetStat(product => product.Tags, FacetStatistic.DistinctCount), Is.EqualTo(_products.SelectMany(product => product.Tags ?? new List<string>()).Distinct().Count()));
+                Assert.That(response.Facets.GetStatText("firstCreated"), Is.EqualTo(_products.Min(product => product.CreatedDate).ToSolrValue()));
+                Assert.That(response.Facets.GetStatText("lastCreated"), Is.EqualTo(_products.Max(product => product.CreatedDate).ToSolrValue()));
+                Assert.That(response.Facets.GetStat("lastCreated"), Is.Null);
+            });
+        }
+
+        [Test]
+        public async Task FacetStat_InsideBucketsAndQueryFacets_WorksOutEachGroupLikeCSharp()
+        {
+            var response = await Tagged()
+                .FacetBy(product => product.Tags, subFacets: tag => tag
+                    .FacetStat(product => product.Price, FacetStatistic.Average)
+                    .FacetStat(product => product.Quantity, FacetStatistic.Maximum))
+                .FacetByQuery("withParts", product => product.Parts != null && product.Parts.Any(), subFacets: withParts => withParts
+                    .FacetStat(product => product.Price, FacetStatistic.Sum))
+                .Take(0)
+                .ToResponseAsync();
+
+            var withParts = _products.Where(product => product.Parts != null && product.Parts.Any()).ToList();
+            Assert.Multiple(() =>
+            {
+                foreach (var bucket in response.GetBuckets(product => product.Tags))
+                {
+                    var tagged = WithTag(_products, bucket.Value);
+                    Assert.That(bucket.Facets.GetStat("AveragePrice"), Is.EqualTo(tagged.Average(product => product.Price)).Within(0.000001), bucket.Value);
+                    Assert.That(bucket.Facets.GetStat("MaximumQuantity"), Is.EqualTo(tagged.Max(product => product.Quantity)), bucket.Value);
+                }
+
+                Assert.That(response.Facets.GetFacets("withParts").GetStat("SumPrice"), Is.EqualTo(withParts.Sum(product => product.Price)).Within(0.000001));
+            });
+        }
+
+        [Test]
+        public async Task FacetStat_WithATaggedFilterLeftOut_WorksOutTheStatAsIfTheFilterWasNotThere()
+        {
+            var response = await Tagged()
+                .Where(product => product.Price > 15, tag: "price")
+                .FacetStat(product => product.Price, FacetStatistic.Minimum, excludeTag: "price")
+                .FacetStat(product => product.Price, FacetStatistic.Maximum, excludeTag: "price")
+                .FacetStat(product => product.Price, FacetStatistic.Average)
+                .Take(0)
+                .ToResponseAsync();
+
+            var filtered = _products.Where(product => product.Price > 15).ToList();
+            Assert.Multiple(() =>
+            {
+                Assert.That(response.GetStat(product => product.Price, FacetStatistic.Minimum), Is.EqualTo(_products.Min(product => product.Price)));
+                Assert.That(response.GetStat(product => product.Price, FacetStatistic.Maximum), Is.EqualTo(_products.Max(product => product.Price)));
+                Assert.That(response.GetStat(product => product.Price, FacetStatistic.Average), Is.EqualTo(filtered.Average(product => product.Price)).Within(0.000001));
+            });
+        }
+
+        [Test]
+        public async Task FacetStat_WhenNoDocumentHasAValue_ReturnsNull()
+        {
+            var noMatch = await Tagged().Where(product => product.Name == "No such product").FacetStat(product => product.Price, FacetStatistic.Sum).Take(0).ToResponseAsync();
+            var noValues = await Tagged().Where(product => product.Price == null).FacetStat(product => product.Price, FacetStatistic.Average).Take(0).ToResponseAsync();
+            var byName = await Tagged().FacetBy(product => product.Name, subFacets: name => name.FacetStat(product => product.Price, FacetStatistic.Average)).Take(0).ToResponseAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(noMatch.GetStat(product => product.Price, FacetStatistic.Sum), Is.Null);
+                Assert.That(noValues.Response.NumFound, Is.GreaterThan(0));
+                Assert.That(noValues.GetStat(product => product.Price, FacetStatistic.Average), Is.Null);
+                foreach (var bucket in byName.GetBuckets(product => product.Name))
+                {
+                    Assert.That(bucket.Facets.GetStat("AveragePrice"), Is.EqualTo(_products.Where(product => product.Name == bucket.Value).Average(product => product.Price)), bucket.Value);
+                }
+            });
+        }
+
         private List<string?> Expected(Expression<Func<Product, bool>> predicate)
         {
             return _products.Where(predicate.Compile()).Select(product => product.Name).ToList();

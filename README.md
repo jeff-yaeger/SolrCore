@@ -222,6 +222,29 @@ foreach (var brand in response.GetBuckets(item => item.Brand))
 - Two buckets are equal when they have the same value, count and nested facets.
 - With QueryBuilder, set SubFacets: `new TermsFacet("brands", nameof(Item.Brand)) { SubFacets = new[] { new RangeFacet(...) } }`.
 
+#### Stats
+
+FacetStat works out a single number over the matches, like the price range for a slider or the average price for each brand:
+
+```csharp
+var response = await _items
+    .Where(item => item.Price >= minimum && item.Price <= maximum, tag: "price")
+    .FacetStat(item => item.Price, FacetStatistic.Minimum, excludeTag: "price")
+    .FacetStat(item => item.Price, FacetStatistic.Maximum, excludeTag: "price")
+    .FacetBy(item => item.Brand, subFacets: brand => brand.FacetStat(item => item.Price, FacetStatistic.Average))
+    .Take(20)
+    .ToResponseAsync();
+
+var lowestPrice = response.GetStat(item => item.Price, FacetStatistic.Minimum);
+var averagePerBrand = response.GetBuckets(item => item.Brand).Select(brand => brand.Facets.GetStat("AveragePrice"));
+```
+
+- The statistics are Minimum, Maximum, Average, Sum and DistinctCount.
+- A stat is named after what it works out, like AveragePrice. Pass a name for a different one, which you need for two of the same stat on one field.
+- GetStat returns null when no matching document has a value, the same as C#. For dates, use `response.Facets.GetStatText(name)`, which returns the date as Solr writes it.
+- On SolrCloud, DistinctCount is exact for small numbers of values but becomes an estimate when a shard has many, the way Solr's unique() works.
+- With QueryBuilder, add `new StatFacet("lowestPrice", FacetStatistic.Minimum, nameof(Item.Price))` to a JsonFacet or to SubFacets.
+
 #### Keeping the other choices visible
 
 When a user picks Trek, a normal facet only counts what's left, so every other brand drops to zero. To keep showing "Giant (8)" next to the selected Trek, tag the brand filter and tell the brand facet to ignore it:
@@ -265,7 +288,10 @@ foreach (var brand in brands)
 - Value is text, the way Solr sends it: "Trek" or "20.0". Documents without the field share one group whose Value is null.
 - CountAsync returns the number of groups.
 - Group by a field with one value per document. Grouping by a field like `_ss` throws a SolrException, because Solr can't group by fields with more than one value.
-- **On SolrCloud, the group count can be too high.** Each shard counts its own groups, so a value on two shards is counted twice. In testing, 20 documents with 2 prices on 2 shards reported 4 groups. The groups and each group's NumFound are still right. Solr only counts exactly when every document with the same value is on the same shard.
+- **On SolrCloud, groups are only complete when every document with the same value is on the same shard.** Otherwise:
+  - The group count can be too high, because each shard counts its own groups and a value on two shards is counted twice. In testing, 20 documents with 2 prices on 2 shards reported 4 groups.
+  - A group can be missing documents, and its NumFound can be too low. Solr only asks a shard for a group's documents if that shard ranked the group in its own top groups. In testing, a price with one document on each shard came back with one document and a NumFound of 1.
+  - To keep each value on one shard, start the id with the value and a `!`, like `Trek!` followed by a Guid. SolrCloud's default router puts ids with the same prefix on the same shard.
 - With QueryBuilder, add `new Group(nameof(Item.Brand), limit: 3)` and read `response.GetGroups(nameof(Item.Brand))`.
 
 ### Vector search
@@ -426,6 +452,16 @@ The updates are Set, Add, AddDistinct, Remove and Increment.
 ## Deleting and soft deletes
 
 DeleteAsync<Item>(id) removes the document from Solr, along with any nested documents under it.
+
+To delete everything that matches a condition, use LINQ:
+
+```csharp
+await _items.Where(item => item.Created < cutoff).DeleteAsync();
+```
+
+- It deletes every match, the same way as `DeleteAsync<Item>(query)`. Types with soft delete are marked inactive. Other types are removed from Solr, along with their nested documents.
+- It needs a Where or Search. To delete every document, use DeleteAllAsync, so nobody does it by accident.
+- Skip and Take throw an InvalidOperationException, because Solr deletes every match and can't stop after some of them.
 
 If you'd rather keep deleted documents around, use a soft delete. Add ISolrSoftDelete and an Active field, and call SetStandardDefaults in a static constructor so searches only return active documents.
 
@@ -592,7 +628,31 @@ var parts = await _items.GetAsync<Part>(cheapPartsOfOneItem, ignoreDefaultQuerie
       .HttpClient.ConfigureHttpClient(client => client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", credentials));
   ```
 
-- **Retries or other HTTP settings.** Use the same `.HttpClient`, for example with Microsoft.Extensions.Http.Resilience.
+- **Retries.** Add Microsoft's standard resilience handler to the same `.HttpClient`, from the Microsoft.Extensions.Http.Resilience package:
+
+  ```csharp
+  builder.Services.AddSolrCore(options => options.BaseAddress = new Uri("http://localhost:8983/"))
+      .AddSolrRepository<string, Item>("items")
+      .HttpClient.AddStandardResilienceHandler();
+  ```
+
+  - It retries searches and writes when Solr is briefly unavailable.
+  - SolrCore sends searches as POST, so turning off retries for unsafe methods with `options.Retry.DisableForUnsafeHttpMethods()` turns them off for searches too.
+  - Repeating an add, a Set, an AddDistinct or a Remove is safe, because the second try leaves the document the same. Repeating an Increment, or an Add to a list, can apply it twice if the first try reached Solr before failing.
+  - The standard handler gives each try 10 seconds and the whole request 30. A large batch or a slow query can need more, so raise `options.AttemptTimeout` and `options.TotalRequestTimeout` to match SolrServerOptions.Timeout, which is 100 seconds by default.
+- **Health checks.** `.AddHealthCheck()` adds a check for ASP.NET Core health endpoints:
+
+  ```csharp
+  builder.Services.AddHealthChecks();
+  builder.Services.AddSolrCore(options => options.BaseAddress = new Uri("http://localhost:8983/"))
+      .AddSolrRepository<string, Item>("items")
+      .AddHealthCheck();
+  app.MapHealthChecks("/health");
+  ```
+
+  - It pings every core registered on that server, using the same HttpClient, so the login and retry settings apply.
+  - Without cores it checks that the server answers.
+  - It's named "solr", or "solr-{server name}" for a named server. Pass a name, a failure status like HealthStatus.Degraded, tags or a timeout to change that.
 - **Your own serializer or write hook.** Use `.UseSerializer<T>()` and `.UseWriteInterceptor<T>()`.
 - **Created and updated values.** The Ebasoft.SolrCore.EntityDefaults add-on runs an EbaSoft.EntityDefaults entity setter before every write: `.AddEntityDefaults<EntitySetter>()`.
 - **Overwrite protection.** If you want SolrCore to give new documents an id that isn't already in Solr, implement ISolrId and set UseOverwriteProtection = true on the repository. It costs an extra query for every 500 documents you add, so it's off by default.

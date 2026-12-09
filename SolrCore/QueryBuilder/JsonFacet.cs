@@ -7,10 +7,14 @@ namespace SolrCore.QueryBuilder
     using System.Text.Json;
     using Facets;
 
+    /// <summary>The facets to work out, Solr's <c>json.facet</c> parameter.</summary>
     public class JsonFacet : Query
     {
         private readonly Facet[] _facets;
 
+        /// <summary>Creates the parameter.</summary>
+        /// <param name="facets">The facets.</param>
+        /// <exception cref="ArgumentException">Two facets have the same name.</exception>
         public JsonFacet(params Facet[] facets)
         {
             ArgumentNullException.ThrowIfNull(facets);
@@ -19,6 +23,7 @@ namespace SolrCore.QueryBuilder
             _facets = facets;
         }
 
+        /// <inheritdoc />
         public override string Render(Builder dto)
         {
             using var stream = new MemoryStream();
