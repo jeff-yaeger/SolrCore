@@ -9,7 +9,8 @@ namespace SolrCore.Linq
     using Serializer;
 
     // System.Text.Json saves an enum as its number, unless a [JsonConverter] on the property or on the enum type saves it another way,
-    // usually by name with JsonStringEnumConverter. A search has to send the value the way it was saved, so it asks that converter to write it.
+    // usually by name with JsonStringEnumConverter. An app's JSON context can also save every enum by name, with UseStringEnumConverter.
+    // A search has to send the value the way it was saved, so it asks the converter, or the context, to write it.
     // Without reflection only the app's JSON context can run the converter, so a serializer made with UseJsonContext has its own instance.
     internal sealed class SavedEnumValues
     {
@@ -58,6 +59,13 @@ namespace SolrCore.Linq
             return value is Enum or sbyte or byte or short or ushort or int or uint or long or ulong;
         }
 
+        // Only a context that knows the enum can say how it saves it. Without it, the document can't be read either, so the number is as good as anything.
+        private static (Type EnumType, JsonSerializerOptions Options)? FindContextConverter(Type enumType, IJsonTypeInfoResolver typeInfoResolver)
+        {
+            var options = new JsonSerializerOptions { TypeInfoResolver = typeInfoResolver };
+            return options.TryGetTypeInfo(enumType, out _) ? (enumType, options) : null;
+        }
+
         private (Type EnumType, JsonSerializerOptions Options)? GetConverter(MemberInfo member)
         {
             return _converters.GetOrAdd(member, FindConverter);
@@ -87,17 +95,17 @@ namespace SolrCore.Linq
             var converter = attribute == null
                 ? null
                 : attribute.ConverterType != null ? Activator.CreateInstance(attribute.ConverterType) as JsonConverter : attribute.CreateConverter(enumType);
-            if (converter == null)
+            if (converter != null)
             {
-                return null;
+                var options = new JsonSerializerOptions
+                {
+                    Converters = { converter },
+                    TypeInfoResolver = _typeInfoResolver ?? SolrSerializer.CreateReflectionResolver()
+                };
+                return (enumType, options);
             }
 
-            var options = new JsonSerializerOptions
-            {
-                Converters = { converter },
-                TypeInfoResolver = _typeInfoResolver ?? SolrSerializer.CreateReflectionResolver()
-            };
-            return (enumType, options);
+            return enumType.IsEnum && _typeInfoResolver != null ? FindContextConverter(enumType, _typeInfoResolver) : null;
         }
     }
 }

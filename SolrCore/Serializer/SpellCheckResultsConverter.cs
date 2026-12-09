@@ -5,6 +5,7 @@ namespace SolrCore.Serializer
     using System.Linq;
     using System.Text.Json;
     using System.Text.Json.Serialization;
+    using Query;
     using SpellChecking;
 
     /// <summary>Reads the spell check results Solr returns into <see cref="SpellCheckResults"/> and writes them back. It's public so a JsonSerializerContext in the app, made for Native AOT, can use it.</summary>
@@ -59,7 +60,7 @@ namespace SolrCore.Serializer
             {
                 writer.WriteStringValue(CollationName);
                 writer.WriteStartObject();
-                writer.WriteString(CorrectedTextProperty, correction.Text);
+                writer.WriteString(CorrectedTextProperty, QueryValue.EscapeWords(correction.Text));
                 writer.WriteNumber(HitsProperty, correction.Hits);
                 writer.WriteEndObject();
             }
@@ -101,9 +102,10 @@ namespace SolrCore.Serializer
             return alternative.GetString() ?? string.Empty;
         }
 
+        // SolrCore sends the text escaped, so Solr's corrections come back with the backslashes, which the user never typed.
         private static SpellingCorrection ReadCorrection(JsonElement collation)
         {
-            var text = collation.GetProperty(CorrectedTextProperty).GetString() ?? string.Empty;
+            var text = QueryValue.Unescape(collation.GetProperty(CorrectedTextProperty).GetString() ?? string.Empty);
             var hits = collation.TryGetProperty(HitsProperty, out var hitCount) ? hitCount.GetInt64() : 0;
             return new SpellingCorrection(text, hits);
         }

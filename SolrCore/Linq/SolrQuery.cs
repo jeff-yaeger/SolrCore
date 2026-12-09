@@ -320,7 +320,7 @@ namespace SolrCore.Linq
         /// Checks the spelling of what the user typed, for a "did you mean" link. Read the results from <c>SpellCheck</c> on <see cref="ToResponseAsync"/>'s response.
         /// Solr's spellcheck component has to be added to the core's /select handler first, as the README shows. Replaces an earlier spell check.
         /// </summary>
-        /// <param name="text">What the user typed. Empty text checks nothing.</param>
+        /// <param name="text">What the user typed, read as plain words: a minus, quotes or field:value have no special meaning. Empty text checks nothing.</param>
         /// <param name="fields">
         /// The properties the text is searched in, like <c>item =&gt; item.Name</c>. Solr runs each corrected text against them, with the query's Where filters,
         /// and only returns the corrections that find a document with every word.

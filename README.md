@@ -405,6 +405,7 @@ if (response.Response.NumFound == 0 && response.SpellCheck.Corrections.Count > 0
 - Suggestions lists each misspelled word with the words that could replace it, best first. It's filled in even when there's no correction, for example when the text has a word no document has.
 - Solr compares the text with the words in one field of the index, which you pick in the setup. A word found there counts as spelled correctly. With the stock settings, Solr only suggests words that start with the same letter and are at most two letters off, and it skips words shorter than 4 letters.
 - Corrected words come back in lower case, and the rest of the text is kept as typed.
+- The text is read as plain words, the same as a search. A minus, quotes, AND, OR, NOT or field:value in it have no special meaning, so a user can't use them to search fields you didn't pass.
 - Solr checks each correction with a small extra search. It tries up to 10, or more if you ask for more than 10 corrections.
 - On SolrCloud, Hits can be lower than the real count, because Solr doesn't add up the shards. In testing with two shards, it was the count from the shard with the most matches.
 - Empty text checks nothing.
@@ -854,18 +855,20 @@ What else goes in the context:
 - `SolrResponse<T>` for every other class you read, like the T in `GetAsync<T>`.
 - `SolrResponse<ScoredDocument<Item>>` if you use ToScoredListAsync.
 - Each class you pass to UpdateAsync, like `[JsonSerializable(typeof(ItemPriceUpdate))]`.
-- The value inside an atomic update like Set, if it isn't a string, number, bool, date, Guid, or an array or list of those. SolrCore covers those itself.
+- The value inside an atomic update like Set, if it isn't one of these, or an array or List of them: string, int, long, float, double, decimal, bool, DateTime, DateTimeOffset, DateOnly or Guid. SolrCore covers those itself.
 
 Things to know:
 
 - If a type is missing, SolrCore throws a NotSupportedException that names the `[JsonSerializable]` line to add. Run your tests with the context to find these before you publish.
 - Use `JsonStringEnumConverter<Color>` for enums saved by name, not `JsonStringEnumConverter`. Only the generic one works in Native AOT, and the source generator warns about the other. LINQ searches find enums saved by name the same way as before.
-- The context is used for every Solr server in the app, the same as UseSerializer.
+- SolrCore reads and writes with its own JSON options, so most of `[JsonSourceGenerationOptions]` on your context doesn't apply. A naming policy, converters listed there, and the ignore and number settings are left out. UseStringEnumConverter = true does apply, and LINQ searches those enums by name too.
+- Leave GenerationMode at its default. SolrCore renames each property to its Solr field name, which needs the metadata that `GenerationMode = JsonSourceGenerationMode.Serialization` leaves out. With it, writes throw an InvalidOperationException from System.Text.Json.
+- The context is used for every Solr server in the app, the same as UseSerializer. If you call both, the one called last wins.
 - An app published with Native AOT that doesn't call UseJsonContext throws on its first read or write, with a message saying to call it.
 - In Native AOT, .NET interprets the lambda you pass to Select rather than compiling it, which is slower.
 - .NET 8 isn't supported, because its source generator doesn't pass SolrFieldName on to SolrCore. UseJsonContext isn't there on .NET 8.
 
-SolrCore's tests publish a sample app with Native AOT on .NET 9, 10 and 11 for Linux and run it against Solr in Docker. The serializer, repository and LINQ unit tests also run a second time through a JSON context.
+SolrCore's tests publish a sample app with Native AOT on .NET 9, 10 and 11 for Linux and run it against Solr in Docker. The serializer, repository and LINQ unit tests also run a second time through a JSON context, and so do the integration tests for spell checking, every saved type, atomic updates, nested documents, vector search and More Like This, against Solr 9 and 10, standalone and SolrCloud.
 
 ## What's supported
 

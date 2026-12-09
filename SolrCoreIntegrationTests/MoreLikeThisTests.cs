@@ -4,13 +4,26 @@ namespace SolrCoreIntegrationTests
     using SolrCore;
     using SolrCore.Linq;
     using SolrCore.Query;
+    using SolrCore.Repository;
 
+    [TestFixture(false)]
+#if NET9_0_OR_GREATER
+    [TestFixture(true)]
+#endif
     public class MoreLikeThisTests
     {
         private const string HardId = @"it's a ""hard"" id: (1) \ {2}";
 
         private readonly string _tag = Guid.NewGuid().ToString("N");
+        private readonly bool _useJsonContext;
         private Product _red = new();
+
+        public MoreLikeThisTests(bool useJsonContext)
+        {
+            _useJsonContext = useJsonContext;
+        }
+
+        private ISolrRepository<string, Product> Products => SolrServer.GetProducts(_useJsonContext);
 
         [OneTimeSetUp]
         public async Task AddProductsAsync()
@@ -26,8 +39,8 @@ namespace SolrCoreIntegrationTests
                 Create("Green", "Green mountain bike with a steel frame and disc brakes"),
                 Create("Hard", "Red mountain bike with a steel frame and disc brakes", HardId)
             };
-            await SolrServer.Products.AddRangeAsync(products, SolrCommit.Hard);
-            await SolrServer.Products.DeleteAsync<Product>(products.Single(product => product.Name == "Green").Id, SolrCommit.Hard);
+            await Products.AddRangeAsync(products, SolrCommit.Hard);
+            await Products.DeleteAsync<Product>(products.Single(product => product.Name == "Green").Id, SolrCommit.Hard);
         }
 
         [Test]
@@ -108,7 +121,7 @@ namespace SolrCoreIntegrationTests
 
         private SolrQuery<string, Product> Tagged()
         {
-            return SolrServer.Products.Where(product => product.Tag == _tag);
+            return Products.Where(product => product.Tag == _tag);
         }
     }
 }

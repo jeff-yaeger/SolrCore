@@ -4,9 +4,14 @@ namespace SolrCoreIntegrationTests
     using SolrCore;
     using SolrCore.Linq;
     using SolrCore.Models;
+    using SolrCore.Repository;
 
     // Sends random atomic updates, one at a time and in batches, makes the same changes in C#, and expects each product to end up the same.
     // Unlike a whole document, an atomic update keeps blank values, so the C# side keeps them too.
+    [TestFixture(false)]
+#if NET9_0_OR_GREATER
+    [TestFixture(true)]
+#endif
     public class RandomAtomicUpdateTests
     {
         private const int ProductCount = 40;
@@ -16,8 +21,16 @@ namespace SolrCoreIntegrationTests
         private static readonly string[] TagValues = { "red", "blue", "red blue", "a:b", "" };
 
         private readonly string _tag = Guid.NewGuid().ToString("N");
+        private readonly bool _useJsonContext;
         private readonly Dictionary<string, Product> _expected = new();
         private readonly Dictionary<string, List<string>> _steps = new();
+
+        public RandomAtomicUpdateTests(bool useJsonContext)
+        {
+            _useJsonContext = useJsonContext;
+        }
+
+        private ISolrRepository<string, Product> Products => SolrServer.GetProducts(_useJsonContext);
 
         [OneTimeSetUp]
         public async Task AddAndUpdateProductsAsync()
@@ -25,7 +38,7 @@ namespace SolrCoreIntegrationTests
             var random = new Random(20261212);
             var products = Enumerable.Range(0, ProductCount).Select(_ => LinqRandomConditionTests.CreateProduct(random)).ToList();
             products.ForEach(product => product.Tag = _tag);
-            await SolrServer.Products.AddRangeAsync(products, SolrCommit.None);
+            await Products.AddRangeAsync(products, SolrCommit.None);
 
             foreach (var product in products)
             {
@@ -40,7 +53,7 @@ namespace SolrCoreIntegrationTests
                     if (emptiesAField)
                     {
                         await SendAsync(batch);
-                        await SolrServer.Products.UpdateAsync(update, SolrCommit.Soft);
+                        await Products.UpdateAsync(update, SolrCommit.Soft);
                         continue;
                     }
 
@@ -51,7 +64,7 @@ namespace SolrCoreIntegrationTests
                     }
 
                     await SendAsync(batch);
-                    await SolrServer.Products.UpdateAsync(update, SolrCommit.None);
+                    await Products.UpdateAsync(update, SolrCommit.None);
                 }
 
                 await SendAsync(batch);
@@ -68,7 +81,7 @@ namespace SolrCoreIntegrationTests
             var id = _expected.Keys.ElementAt(index);
             var expected = _expected[id];
 
-            var actual = await SolrServer.Products.Where(product => product.Id == id).IncludeChildren(product => product.Parts).FirstOrDefaultAsync();
+            var actual = await Products.Where(product => product.Id == id).IncludeChildren(product => product.Parts).FirstOrDefaultAsync();
 
             Assert.That(actual, Is.Not.Null, string.Join(Environment.NewLine, _steps[id]));
             Assert.Multiple(() =>
@@ -93,11 +106,11 @@ namespace SolrCoreIntegrationTests
             return Enumerable.Range(0, ProductCount);
         }
 
-        private static async Task SendAsync(List<RandomUpdate> batch)
+        private async Task SendAsync(List<RandomUpdate> batch)
         {
             if (batch.Count > 0)
             {
-                await SolrServer.Products.UpdateRangeAsync(batch.ToList(), SolrCommit.None);
+                await Products.UpdateRangeAsync(batch.ToList(), SolrCommit.None);
                 batch.Clear();
             }
         }

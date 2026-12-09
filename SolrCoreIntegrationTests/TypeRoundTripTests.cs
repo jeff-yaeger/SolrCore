@@ -11,10 +11,20 @@ namespace SolrCoreIntegrationTests
     using SolrCore.Repository;
 
     // Saves one property at a time and reads it back, to find values that change on the way through Solr without an error.
+    [TestFixture(false)]
+#if NET9_0_OR_GREATER
+    [TestFixture(true)]
+#endif
     public class TypeRoundTripTests
     {
+        private readonly bool _useJsonContext;
         private ServiceProvider _provider = null!;
         private ISolrRepository<string, TypeSample> _samples = null!;
+
+        public TypeRoundTripTests(bool useJsonContext)
+        {
+            _useJsonContext = useJsonContext;
+        }
 
         public enum Size
         {
@@ -33,7 +43,8 @@ namespace SolrCoreIntegrationTests
         public void CreateRepository()
         {
             var services = new ServiceCollection();
-            services.AddSolrCore(options => options.BaseAddress = SolrServer.Address).AddSolrRepository<string, TypeSample>(SolrServer.CoreName);
+            var solr = services.AddSolrCore(options => options.BaseAddress = SolrServer.Address).AddSolrRepository<string, TypeSample>(SolrServer.CoreName);
+            SolrServer.ApplyJsonContext(solr, _useJsonContext);
             _provider = services.BuildServiceProvider();
             _samples = _provider.GetRequiredService<ISolrRepository<string, TypeSample>>();
         }

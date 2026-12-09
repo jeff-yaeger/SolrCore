@@ -13,6 +13,7 @@ namespace SolrCoreTests
     [JsonSerializable(typeof(SolrResponse<IdResponse<string>>))]
     [JsonSerializable(typeof(SolrResponse<Item>))]
     [JsonSerializable(typeof(SolrResponse<PlainItem>))]
+    [JsonSerializable(typeof(SolrResponse<SolrSerializerTests.RecordSample>))]
     [JsonSerializable(typeof(SolrResponse<ScoredDocument<CatalogItem>>))]
     [JsonSerializable(typeof(SolrResponse<ScoredDocument<Item>>))]
     [JsonSerializable(typeof(SolrResponse<SoftDeleteItem>))]

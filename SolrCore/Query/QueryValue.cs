@@ -3,12 +3,14 @@ namespace SolrCore.Query
     using System;
     using System.Globalization;
     using System.Text;
+    using System.Text.RegularExpressions;
 
     /// <summary>Writes values for Solr query text.</summary>
     public static class QueryValue
     {
         private const string OpenRangeBound = "*";
         private const string SpecialCharacters = "+-&|!(){}[]^\"~*?:\\/";
+        private static readonly Regex Word = new Regex(@"\S+", RegexOptions.Compiled);
 
         /// <summary>
         /// Writes a value as text: dates in Solr's UTC format, booleans in lower case and numbers in the invariant culture.
@@ -82,6 +84,33 @@ namespace SolrCore.Query
         {
             var text = Format(value);
             return text.Length == 0 || text == OpenRangeBound ? OpenRangeBound : Quote(text);
+        }
+
+        // Escapes each word on its own and keeps the spaces, so Solr still sees separate words but reads none of them as query syntax.
+        internal static string EscapeWords(string text)
+        {
+            return Word.Replace(text, word => Escape(word.Value));
+        }
+
+        internal static string Unescape(string text)
+        {
+            if (!text.Contains('\\'))
+            {
+                return text;
+            }
+
+            var unescaped = new StringBuilder(text.Length);
+            for (var index = 0; index < text.Length; index++)
+            {
+                if (text[index] == '\\' && index + 1 < text.Length)
+                {
+                    index++;
+                }
+
+                unescaped.Append(text[index]);
+            }
+
+            return unescaped.ToString();
         }
     }
 }

@@ -6,8 +6,13 @@ namespace SolrCoreIntegrationTests
     using SolrCore.Linq;
     using SolrCore.Query;
     using SolrCore.QueryBuilder;
+    using SolrCore.Repository;
     using SolrCore.SpellChecking;
 
+    [TestFixture(false)]
+#if NET9_0_OR_GREATER
+    [TestFixture(true)]
+#endif
     public class SpellCheckTests
     {
         private const string DictionaryField = "description_t";
@@ -42,6 +47,14 @@ namespace SolrCoreIntegrationTests
             """;
 
         private readonly string _tag = Guid.NewGuid().ToString("N");
+        private readonly bool _useJsonContext;
+
+        public SpellCheckTests(bool useJsonContext)
+        {
+            _useJsonContext = useJsonContext;
+        }
+
+        private ISolrRepository<string, Product> Products => SolrServer.GetProducts(_useJsonContext);
 
         [OneTimeSetUp]
         public async Task AddProductsAsync()
@@ -55,10 +68,12 @@ namespace SolrCoreIntegrationTests
                 Create("Kettle", "Marmalade kettle"),
                 Create("Bottle", "Glass bottle"),
                 Create("Axe", "Battle axe"),
-                Create("Toaster", "Pumpernickel toaster")
+                Create("Toaster", "Pumpernickel toaster"),
+                Create("Teapot", "Porcelain vessel"),
+                Create("Tray", "Smörgåsbord tray")
             };
-            await SolrServer.Products.AddRangeAsync(products, SolrCommit.Hard);
-            await SolrServer.Products.DeleteAsync<Product>(products.Single(product => product.Name == "Toaster").Id, SolrCommit.Hard);
+            await Products.AddRangeAsync(products, SolrCommit.Hard);
+            await Products.DeleteAsync<Product>(products.Single(product => product.Name == "Toaster").Id, SolrCommit.Hard);
         }
 
         [Test]
@@ -168,9 +183,132 @@ namespace SolrCoreIntegrationTests
                 new FQ(new ByField(nameof(Product.Tag), _tag)),
                 new SpellCheck("zebrawod", new[] { nameof(Product.Description) }));
 
-            var response = await SolrServer.Products.GetAsync(query);
+            var response = await Products.GetAsync(query);
 
             Assert.That(response.SpellCheck.Corrections.Single().Text, Is.EqualTo("zebrawood"));
+        }
+
+        [Test]
+        public async Task SpellCheck_WithAMinusBeforeAMisspelledWord_CountsTheProductsThatHaveTheWord()
+        {
+            var response = await Tagged().SpellCheck("-zebrawod", product => product.Description).ToResponseAsync();
+
+            var correction = response.SpellCheck.Corrections.Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(correction.Text, Is.EqualTo("-zebrawood"));
+                Assert.That(correction.Hits, SolrServer.IsSolrCloud ? Is.InRange(1L, 2L) : Is.EqualTo(2L));
+            });
+        }
+
+        [TestCase("zebrawod name_s:Spoon")]
+        [TestCase("zebrawod NOT marmalade")]
+        [TestCase("zebrawod AND lonbgoard")]
+        [TestCase("zebrawod OR kettle")]
+        [TestCase("{!lucene}zebrawod")]
+        public async Task SpellCheck_WithQuerySyntaxInTheText_ReadsItAsWordsThatNoProductHas(string text)
+        {
+            var response = await Tagged().SpellCheck(text, product => product.Name, product => product.Description).ToResponseAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(response.SpellCheck.Suggestions.Select(suggestion => suggestion.Word), Does.Contain("zebrawod"));
+                Assert.That(response.SpellCheck.Corrections, Is.Empty);
+            });
+        }
+
+        [TestCase("zebrawod - lonbgoard", "zebrawood - longboard")]
+        [TestCase("zebrawod + lonbgoard", "zebrawood + longboard")]
+        [TestCase("zebrawod ! lonbgoard", "zebrawood ! longboard")]
+        [TestCase("zebrawod & lonbgoard", "zebrawood & longboard")]
+        [TestCase("zebrawod && lonbgoard", "zebrawood && longboard")]
+        [TestCase("zebrawod... lonbgoard?", "zebrawood... longboard?")]
+        [TestCase("(zebrawod lonbgoard", "(zebrawood longboard")]
+        [TestCase("\"zebrawod lonbgoard\"", "\"zebrawood longboard\"")]
+        [TestCase("zebrawod \\ lonbgoard", "zebrawood \\ longboard")]
+        [TestCase("zebrawod/lonbgoard*", "zebrawood/longboard*")]
+        public async Task SpellCheck_WithPunctuationAroundTheWords_KeepsItInTheCorrection(string text, string expected)
+        {
+            var response = await Tagged().SpellCheck(text, product => product.Name, product => product.Description).ToResponseAsync();
+
+            Assert.That(response.SpellCheck.Corrections.Single(), Is.EqualTo(new SpellingCorrection(expected, 1)));
+        }
+
+        [Test]
+        public async Task SpellCheck_WithWordsFromDifferentFields_ChecksTheCorrectionAcrossTheFields()
+        {
+            var acrossFields = await Tagged().SpellCheck("porcelian Teapot", product => product.Name, product => product.Description).ToResponseAsync();
+            var descriptionOnly = await Tagged().SpellCheck("porcelian Teapot", product => product.Description).ToResponseAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(acrossFields.SpellCheck.Corrections.Single(), Is.EqualTo(new SpellingCorrection("porcelain Teapot", 1)));
+                Assert.That(descriptionOnly.SpellCheck.Corrections, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task SpellCheck_WithoutTheAccents_SuggestsTheWordWithThem()
+        {
+            var response = await Tagged().SpellCheck("smorgasbord", product => product.Description).ToResponseAsync();
+
+            Assert.That(response.SpellCheck.Corrections.Single(), Is.EqualTo(new SpellingCorrection("smörgåsbord", 1)));
+        }
+
+        [Test]
+        public async Task SpellCheck_AskingForMoreCorrectionsThanThereAre_ReturnsOnlyTheOnesThatFindSomething()
+        {
+            var response = await Tagged().SpellCheck(new SpellCheck("bittle", new[] { nameof(Product.Description) }, corrections: 5)).ToResponseAsync();
+
+            Assert.That(response.SpellCheck.Corrections.Select(correction => correction.Text), Is.EquivalentTo(new[] { "bottle", "battle" }));
+        }
+
+        [Test]
+        public async Task SpellCheck_WithOneSuggestionPerWord_ReturnsOneAlternative()
+        {
+            var response = await Tagged().SpellCheck(new SpellCheck("bittle", new[] { nameof(Product.Description) }, suggestionsPerWord: 1)).ToResponseAsync();
+
+            Assert.That(response.SpellCheck.Suggestions.Single().Alternatives, Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public async Task SpellCheck_WithLongText_CorrectsEveryWord()
+        {
+            var text = string.Join(" ", Enumerable.Repeat("zebrawod lonbgoard", 50));
+
+            var response = await Tagged().SpellCheck(text, product => product.Description).ToResponseAsync();
+
+            Assert.That(response.SpellCheck.Corrections.Single().Text, Is.EqualTo(string.Join(" ", Enumerable.Repeat("zebrawood longboard", 50))));
+        }
+
+        [Test]
+        public async Task SpellCheck_WithTakeZeroFacetsAndHighlighting_StillReturnsTheCorrection()
+        {
+            var response = await Tagged()
+                .SpellCheck("zebrawod", product => product.Description)
+                .FacetBy(product => product.Name)
+                .Highlight(product => product.Description)
+                .Take(0)
+                .ToResponseAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(response.SpellCheck.Corrections.Single().Text, Is.EqualTo("zebrawood"));
+                Assert.That(response.GetBuckets(product => product.Name), Is.Not.Empty);
+                Assert.That(response.Response.Docs, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task SpellCheck_WithGroupBy_ReturnsTheCorrectionWithTheGroups()
+        {
+            var response = await Tagged().SpellCheck("zebrawod", product => product.Description).GroupBy(product => product.Name).ToResponseAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(response.SpellCheck.Corrections.Single().Text, Is.EqualTo("zebrawood"));
+                Assert.That(response.Grouped, Is.Not.Empty);
+            });
         }
 
         [Test]
@@ -217,7 +355,7 @@ namespace SolrCoreIntegrationTests
 
         private SolrQuery<string, Product> Tagged()
         {
-            return SolrServer.Products.Where(product => product.Tag == _tag);
+            return Products.Where(product => product.Tag == _tag);
         }
     }
 }

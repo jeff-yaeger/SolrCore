@@ -3,7 +3,12 @@ namespace SolrCoreIntegrationTests
     using Models;
     using SolrCore;
     using SolrCore.Linq;
+    using SolrCore.Repository;
 
+    [TestFixture(false)]
+#if NET9_0_OR_GREATER
+    [TestFixture(true)]
+#endif
     public class IncludeChildrenAndBoostTests
     {
         private const string Apostrophe = "it's";
@@ -12,6 +17,14 @@ namespace SolrCoreIntegrationTests
         private static readonly string[] PartNames = Enumerable.Range(1, 12).Select(number => $"Part {number}").Append(Apostrophe).Append(Backslash).ToArray();
 
         private readonly string _tag = Guid.NewGuid().ToString("N");
+        private readonly bool _useJsonContext;
+
+        public IncludeChildrenAndBoostTests(bool useJsonContext)
+        {
+            _useJsonContext = useJsonContext;
+        }
+
+        private ISolrRepository<string, Product> Products => SolrServer.GetProducts(_useJsonContext);
 
         [OneTimeSetUp]
         public async Task AddProductsAsync()
@@ -24,7 +37,7 @@ namespace SolrCoreIntegrationTests
             };
             var bell = new Product { Tag = _tag, Name = "Bell" };
             var scooter = new Product { Tag = _tag, Name = "Scooter", Parts = new List<Part> { new Part { Name = "Deck", Price = 30 } } };
-            await SolrServer.Products.AddRangeAsync(new[] { bike, bell, scooter }, SolrCommit.Hard);
+            await Products.AddRangeAsync(new[] { bike, bell, scooter }, SolrCommit.Hard);
         }
 
         [Test]
@@ -167,7 +180,7 @@ namespace SolrCoreIntegrationTests
 
         private SolrQuery<string, Product> Tagged()
         {
-            return SolrServer.Products.Where(product => product.Tag == _tag);
+            return Products.Where(product => product.Tag == _tag);
         }
 
         private SolrQuery<string, Product> Bike()

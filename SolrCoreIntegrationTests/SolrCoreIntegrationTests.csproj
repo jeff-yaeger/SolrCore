@@ -4,6 +4,8 @@
         <TargetFrameworks>$(TestTargetFrameworks)</TargetFrameworks>
         <ImplicitUsings>enable</ImplicitUsings>
         <IsPackable>false</IsPackable>
+        <!-- TypeRoundTripTests keeps the non-generic JsonStringEnumConverter most apps write. The JSON context fixtures run it without Native AOT, where it works. -->
+        <NoWarn>$(NoWarn);SYSLIB1034</NoWarn>
     </PropertyGroup>
 
     <ItemGroup>

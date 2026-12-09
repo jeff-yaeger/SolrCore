@@ -29,6 +29,9 @@ namespace SolrCoreAotTests
         [JsonConverter(typeof(JsonStringEnumConverter<AotColor>))]
         public AotColor Color { get; set; }
 
+        [SolrFieldName("size_s")]
+        public AotSize Size { get; set; }
+
         [SolrFieldName("created_dt")]
         public DateTime Created { get; set; }
 

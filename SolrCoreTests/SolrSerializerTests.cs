@@ -23,6 +23,12 @@ namespace SolrCoreTests
         private const string SpellCheckWrittenBack =
             @"{""suggestions"":[""bkie"",{""numFound"":2,""suggestion"":[""bike"",""blue""]}],""collations"":[""collation"",{""collationQuery"":""bike"",""hits"":2}]}";
 
+        private const string EscapedCorrection =
+            @"{""spellcheck"":{""suggestions"":[],""collations"":[""collation"",{""collationQuery"":""\\-bike name_s\\:Bell \\AND \\\\"",""hits"":1}]}}";
+
+        private const string SpellCheckWithPartsLeftOut =
+            @"{""spellcheck"":{""suggestions"":[""bkie"",{""numFound"":0}],""correctlySpelled"":false,""collations"":[""collation"",{""collationQuery"":""bike""}]}}";
+
         private const string FacetResponse =
             "{\"facets\":{\"count\":3,\"brand_s\":{\"buckets\":[{\"val\":\"Trek\",\"count\":2,\"color_s\":{\"buckets\":[{\"val\":\"Red\",\"count\":2}]}},{\"val\":5,\"count\":1}]},\"cheap\":{\"count\":1,\"brand_s\":{\"buckets\":[{\"val\":\"Trek\",\"count\":1}]}}}}";
 
@@ -194,6 +200,50 @@ namespace SolrCoreTests
         }
 
         [Test]
+        public void Deserialize_WithAnEscapedCorrection_ReturnsTheTextTheUserTypedAndWritesItBackEscaped()
+        {
+            var spellCheck = _serializer.Deserialize<SolrResponse<Item>>(EscapedCorrection)!.SpellCheck;
+            var writtenBack = _serializer.Serialize(spellCheck);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(spellCheck.Corrections, Is.EqualTo(new[] { new SpellingCorrection("-bike name_s:Bell AND \\", 1) }));
+                Assert.That(writtenBack, Does.Contain(@"""collationQuery"":""\\-bike name_s\\:Bell \\AND \\\\"""));
+                Assert.That(_serializer.Deserialize<SpellCheckResults>(writtenBack)!.Corrections, Is.EqualTo(spellCheck.Corrections));
+            });
+        }
+
+        [Test]
+        public void Deserialize_WhenSpellCheckResultsLeaveOutParts_ReadsWhatIsThere()
+        {
+            var spellCheck = _serializer.Deserialize<SolrResponse<Item>>(SpellCheckWithPartsLeftOut)!.SpellCheck;
+            var emptySection = _serializer.Deserialize<SolrResponse<Item>>(@"{""spellcheck"":{}}")!.SpellCheck;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(spellCheck.Suggestions.Single().Word, Is.EqualTo("bkie"));
+                Assert.That(spellCheck.Suggestions.Single().Alternatives, Is.Empty);
+                Assert.That(spellCheck.Corrections, Is.EqualTo(new[] { new SpellingCorrection("bike", 0) }));
+                Assert.That(emptySection.Suggestions, Is.Empty);
+                Assert.That(emptySection.Corrections, Is.Empty);
+            });
+        }
+
+        [Test]
+        public void SerializeAndDeserialize_WhenTheDocumentIsARecord_UseItsConstructor()
+        {
+            var json = "{\"response\":{\"numFound\":1,\"start\":0,\"docs\":[{\"id\":\"1\",\"name_s\":\"Bike\"}]}}";
+
+            var record = _serializer.Deserialize<SolrResponse<RecordSample>>(json)!.Response.Docs.Single();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(record, Is.EqualTo(new RecordSample("1", "Bike")));
+                Assert.That(_serializer.Serialize(record), Is.EqualTo("{\"id\":\"1\",\"name_s\":\"Bike\"}"));
+            });
+        }
+
+        [Test]
         public void Deserialize_WithoutSpellCheck_ReturnsEmptyResults()
         {
             var spellCheck = _serializer.Deserialize<SolrResponse<Item>>(FacetResponse)!.SpellCheck;
@@ -307,13 +357,16 @@ namespace SolrCoreTests
         [Test]
         public void Deserialize_WhenSolrSendsOneChildAsAnObject_ReadsAListWithOneItem()
         {
-            var result = _serializer.Deserialize<ParentSample>("{\"list\":{\"id\":\"a\"},\"array\":{\"id\":\"b\"},\"readOnly\":{\"id\":\"c\"}}");
+            var result = _serializer.Deserialize<ParentSample>(
+                "{\"list\":{\"id\":\"a\"},\"array\":{\"id\":\"b\"},\"readOnly\":{\"id\":\"c\"},\"sequence\":{\"id\":\"d\"},\"collection\":{\"id\":\"e\"}}");
 
             Assert.Multiple(() =>
             {
                 Assert.That(result?.List?.Select(child => child.Id), Is.EqualTo(new[] { "a" }));
                 Assert.That(result?.Array?.Select(child => child.Id), Is.EqualTo(new[] { "b" }));
                 Assert.That(result?.ReadOnly?.Select(child => child.Id), Is.EqualTo(new[] { "c" }));
+                Assert.That(result?.Sequence?.Select(child => child.Id), Is.EqualTo(new[] { "d" }));
+                Assert.That(result?.Collection?.Select(child => child.Id), Is.EqualTo(new[] { "e" }));
             });
         }
 
@@ -372,6 +425,12 @@ namespace SolrCoreTests
 
             [SolrFieldName("names")]
             public List<string>? Names { get; set; }
+
+            [SolrFieldName("sequence")]
+            public IEnumerable<ChildSample>? Sequence { get; set; }
+
+            [SolrFieldName("collection")]
+            public System.Collections.ObjectModel.Collection<ChildSample>? Collection { get; set; }
         }
 
         public class ChildSample
@@ -379,6 +438,8 @@ namespace SolrCoreTests
             [SolrFieldName("id")]
             public string? Id { get; set; }
         }
+
+        public record RecordSample([property: SolrFieldName("id")] string Id, [property: SolrFieldName("name_s")] string? Name);
 
         public class DateSample
         {

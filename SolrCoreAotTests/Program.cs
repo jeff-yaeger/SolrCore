@@ -60,6 +60,7 @@ namespace SolrCoreAotTests
                 Description = "A light bike for the city",
                 Price = 250,
                 Color = AotColor.Red,
+                Size = AotSize.Small,
                 Created = created,
                 Tags = ["city", "light"],
                 Parts = [new AotPart { Name = "Bell", Price = 12 }]
@@ -71,6 +72,7 @@ namespace SolrCoreAotTests
                 Description = "A steel kettle",
                 Price = 40,
                 Color = AotColor.Blue,
+                Size = AotSize.Large,
                 Created = created,
                 Parts = [new AotPart { Name = "Lid", Price = 5 }, new AotPart { Name = "Handle", Price = 8 }]
             };
@@ -92,6 +94,9 @@ namespace SolrCoreAotTests
             var red = await products.Where(product => product.Run == run && product.Color == AotColor.Red).ToListAsync();
             Expect(red.Count == 1 && red[0].Id == bike.Id, "LINQ to find an enum saved by name");
             Expect(red[0].Created == bike.Created && red[0].Tags!.SequenceEqual(bike.Tags!), "a date and a list of values to round-trip");
+
+            var large = await products.Where(product => product.Run == run && product.Size == AotSize.Large).ToListAsync();
+            Expect(large.Count == 1 && large[0].Id == kettle.Id && large[0].Size == AotSize.Large, "LINQ to find an enum the JSON context saves by name");
 
             var colors = new[] { AotColor.Red, AotColor.Blue };
             Expect(await products.Where(product => product.Run == run && colors.Contains(product.Color)).CountAsync() == 2, "Contains to find enums saved by name");

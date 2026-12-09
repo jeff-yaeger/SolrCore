@@ -13,6 +13,7 @@ namespace SolrCoreIntegrationTests
         public const string ArchiveKey = "archive";
 
         private static ServiceProvider? _services;
+        private static ServiceProvider? _jsonContextServices;
 
         public static Uri Address { get; } = new Uri(Environment.GetEnvironmentVariable("SOLRCORE_SOLR_URL") ?? "http://localhost:8983/");
 
@@ -45,6 +46,15 @@ namespace SolrCoreIntegrationTests
                 .UseWriteInterceptor<MarkDeletedInterceptor>();
 
             _services = serviceCollection.BuildServiceProvider();
+
+            var jsonContextServices = new ServiceCollection();
+            jsonContextServices.AddLogging();
+            var solr = jsonContextServices.AddSolrCore(options => options.BaseAddress = Address)
+                .AddSolrRepository<string, Product>(CoreName)
+                .UseWriteInterceptor<MarkDeletedInterceptor>();
+            ApplyJsonContext(solr, useJsonContext: true);
+            _jsonContextServices = jsonContextServices.BuildServiceProvider();
+
             await Notes.DeleteAllAsync<Note>(SolrCommit.Hard);
             await ArchivedProducts.DeleteAllAsync<Note>(SolrCommit.Hard);
         }
@@ -56,6 +66,33 @@ namespace SolrCoreIntegrationTests
             {
                 await _services.DisposeAsync();
             }
+
+            if (_jsonContextServices != null)
+            {
+                await _jsonContextServices.DisposeAsync();
+            }
+        }
+
+        // The fixtures that take a useJsonContext argument run a second time through IntegrationJsonContext, the way an app published with Native AOT reads and writes.
+        public static ISolrRepository<string, Product> GetProducts(bool useJsonContext)
+        {
+            if (!useJsonContext)
+            {
+                return Products;
+            }
+
+            return (_jsonContextServices ?? throw new InvalidOperationException("Solr services are not started.")).GetRequiredService<ISolrRepository<string, Product>>();
+        }
+
+        public static SolrCoreBuilder ApplyJsonContext(SolrCoreBuilder solr, bool useJsonContext)
+        {
+#if NET9_0_OR_GREATER
+            if (useJsonContext)
+            {
+                solr.UseJsonContext(IntegrationJsonContext.Default);
+            }
+#endif
+            return solr;
         }
 
         private static async Task<bool> IsRunningAsSolrCloudAsync()
