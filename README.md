@@ -334,6 +334,7 @@ var similar = await _items
 ```
 
 - Results come back closest first.
+- Solr's vector index is approximate, so now and then it misses a close document and returns the next one instead. In testing with 54 vectors, 1 of 60 searches on standalone Solr 9 missed one of its top 4.
 - Where filters are applied before the nearest documents are picked, so you still get up to topK results that pass the filters.
 - A vector with the wrong number of values throws a SolrException with Solr's message about the dimension.
 - **On SolrCloud, each shard returns its own topK**, so you can get up to topK × shards results. In testing, topK 1 on 2 shards returned 2. Add `.Take(topK)` to get exactly topK.
