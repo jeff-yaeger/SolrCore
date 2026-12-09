@@ -55,7 +55,7 @@ namespace SolrCoreIntegrationTests
             });
         }
 
-        // Solr sends a single child as an object instead of a list.
+        // Solr sends the children as an object instead of a list when the parent has only one.
         [Test]
         public async Task IncludeChildren_WhenOneChildComesBack_ReadsItAsAList()
         {
@@ -103,6 +103,32 @@ namespace SolrCoreIntegrationTests
                 Assert.That(paged.Single().Parts, Has.Count.EqualTo(3));
                 Assert.That(selected, Is.EqualTo(new[] { 3 }));
                 Assert.That(grouped.Single().DocList.Docs.Single().Parts, Has.Count.EqualTo(3));
+            });
+        }
+
+        [Test]
+        public async Task IncludeChildren_WithOneChildAndOtherWaysToRead_ReturnsThePartEveryTime()
+        {
+            var query = Tagged().Search(product => product.Name == "Scooter").IncludeChildren(product => product.Parts);
+
+            var scored = await query.ToScoredListAsync();
+            var paged = new List<Product>();
+            await foreach (var product in query.AsAsyncEnumerable(pageSize: 1))
+            {
+                paged.Add(product);
+            }
+
+            var selected = await query.Select(product => product.Parts!.Count).ToListAsync();
+            var grouped = await query.GroupBy(product => product.Name).ToListAsync();
+            var response = await query.ToResponseAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(scored.Single().Document.Parts, Has.Count.EqualTo(1));
+                Assert.That(paged.Single().Parts, Has.Count.EqualTo(1));
+                Assert.That(selected, Is.EqualTo(new[] { 1 }));
+                Assert.That(grouped.Single().DocList.Docs.Single().Parts, Has.Count.EqualTo(1));
+                Assert.That(response.Response.Docs.Single().Parts, Has.Count.EqualTo(1));
             });
         }
 

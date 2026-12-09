@@ -137,6 +137,17 @@ namespace SolrCoreIntegrationTests
         }
 
         [Test]
+        public async Task GetAsync_WithTheChildTransformerAndOneChild_ReadsTheChildAsAList()
+        {
+            var bike = NewProduct("Bike", new Part { Name = "Bell", Price = 5 });
+            await SolrServer.Products.AddAsync(bike, SolrCommit.Soft);
+
+            var response = await SolrServer.Products.GetAsync(new QueryBuilder(new Q(new ByField("id", bike.Id)), new FL(new Fields("*"), new Child())), ignoreDefaultQueries: true);
+
+            Assert.That(response.Response.Docs.Single().Parts?.Select(part => part.Name), Is.EqualTo(new[] { "Bell" }));
+        }
+
+        [Test]
         public async Task UpdateAsync_WithRemoveOnTheParent_RemovesAChild()
         {
             var wheel = new Part { Name = "Wheel", Price = 50 };
