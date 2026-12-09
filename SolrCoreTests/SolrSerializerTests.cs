@@ -208,6 +208,58 @@ namespace SolrCoreTests
                 Assert.That(trek.ToString(), Is.EqualTo("FacetBucket { Value = Trek, Count = 2, Facets = { Count = 2, Facets = [color_s] } }"));
             });
         }
+
+        [Test]
+        public void Deserialize_WhenSolrGivesADateOnlyBackAsMidnight_ReadsTheDate()
+        {
+            var result = _serializer.Deserialize<DateSample>("{\"day\":\"2026-06-15T00:00:00Z\",\"days\":[\"2026-06-15\",\"2025-01-31T00:00:00Z\"]}");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result?.Day, Is.EqualTo(new DateOnly(2026, 6, 15)));
+                Assert.That(result?.Days, Is.EqualTo(new[] { new DateOnly(2026, 6, 15), new DateOnly(2025, 1, 31) }));
+            });
+        }
+
+        [Test]
+        public void Serialize_WhenValueIsADateOnly_WritesTheDate()
+        {
+            var result = _serializer.Serialize(new DateSample { Day = new DateOnly(2026, 6, 15) });
+
+            Assert.That(result, Is.EqualTo("{\"day\":\"2026-06-15\"}"));
+        }
+
+        [Test]
+        public void SerializeAndDeserialize_WhenNumberIsNaNOrInfinity_UseTheStringsSolrUses()
+        {
+            var written = _serializer.Serialize(new NumberSample { Value = double.NaN, Values = new[] { double.PositiveInfinity, double.NegativeInfinity, 1.5 } });
+            var read = _serializer.Deserialize<NumberSample>("{\"value\":\"NaN\",\"values\":[\"Infinity\",\"-Infinity\",1.5]}");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(written, Is.EqualTo("{\"value\":\"NaN\",\"values\":[\"Infinity\",\"-Infinity\",1.5]}"));
+                Assert.That(read?.Value, Is.NaN);
+                Assert.That(read?.Values, Is.EqualTo(new[] { double.PositiveInfinity, double.NegativeInfinity, 1.5 }));
+            });
+        }
+
+        public class DateSample
+        {
+            [SolrFieldName("day")]
+            public DateOnly? Day { get; set; }
+
+            [SolrFieldName("days")]
+            public DateOnly[]? Days { get; set; }
+        }
+
+        public class NumberSample
+        {
+            [SolrFieldName("value")]
+            public double Value { get; set; }
+
+            [SolrFieldName("values")]
+            public double[]? Values { get; set; }
+        }
     }
 
     public class Item

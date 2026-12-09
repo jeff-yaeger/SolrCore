@@ -36,6 +36,17 @@ namespace SolrCoreTests
             Assert.That(result, Is.EqualTo(@"x\ OR\ \*\:\*"));
         }
 
+        [TestCase("AND", @"\AND")]
+        [TestCase("OR", @"\OR")]
+        [TestCase("NOT", @"\NOT")]
+        [TestCase("and", "and")]
+        [TestCase("ANDY", "ANDY")]
+        [TestCase("TO", "TO")]
+        public void Escape_WhenValueIsAnOperatorWord_EscapesItSoSolrReadsAValue(string value, string expected)
+        {
+            Assert.That(QueryValue.Escape(value), Is.EqualTo(expected));
+        }
+
         [Test]
         public void Quote_WhenValueHasQuotesAndBackslashes_EscapesThem()
         {
@@ -64,6 +75,26 @@ namespace SolrCoreTests
                 Assert.That(QueryValue.Format(true), Is.EqualTo("true"));
                 Assert.That(QueryValue.Format(new DateTime(2023, 4, 22, 13, 5, 9, DateTimeKind.Utc)), Is.EqualTo("2023-04-22T13:05:09Z"));
             });
+        }
+
+        [Test]
+        public void Format_WhenValueIsADateOnly_WritesMidnightUtc()
+        {
+            Assert.That(QueryValue.Format(new DateOnly(2026, 6, 15)), Is.EqualTo("2026-06-15T00:00:00Z"));
+        }
+
+        [TestCase(12, 30, 0, 0)]
+        [TestCase(12, 30, 45, 0)]
+        [TestCase(0, 0, 0, 0)]
+        [TestCase(23, 59, 59, 123)]
+        public void Format_WhenValueIsATimeOnly_MatchesHowItIsSaved(int hour, int minute, int second, int millisecond)
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("en-US");
+            var time = new TimeOnly(hour, minute, second, millisecond);
+
+            var saved = System.Text.Json.JsonSerializer.Serialize(time).Trim('"');
+
+            Assert.That(QueryValue.Format(time), Is.EqualTo(saved));
         }
 
         [TestCase(null, "*")]

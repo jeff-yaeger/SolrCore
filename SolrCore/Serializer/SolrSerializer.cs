@@ -10,6 +10,7 @@ namespace SolrCore.Serializer
     /// <summary>
     /// The default <see cref="ISolrSerializer"/>, built on System.Text.Json. It uses <see cref="Models.SolrFieldNameAttribute"/> names, leaves out null values,
     /// writes dates the way Solr reads them, and reads property names without regard to case.
+    /// NaN and infinity are written and read as the strings Solr uses, such as <c>"NaN"</c>.
     /// </summary>
     public class SolrSerializer : ISolrSerializer
     {
@@ -18,7 +19,8 @@ namespace SolrCore.Serializer
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
             PropertyNameCaseInsensitive = true,
-            Converters = { new SolrUpdateConverter(), new SolrDateTimeConverter() },
+            NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
+            Converters = { new SolrUpdateConverter(), new SolrDateTimeConverter(), new SolrDateOnlyConverter() },
             TypeInfoResolver = new DefaultJsonTypeInfoResolver
             {
                 Modifiers = { ChangeToSolrName }

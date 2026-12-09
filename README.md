@@ -129,6 +129,7 @@ Other things to know:
 - Enums are compared as numbers, the way SolrCore saves them.
 - A query object can be reused. Where, OrderBy and the rest return a new query and leave the original alone.
 - OrderBy puts missing values where C# puts null: first with OrderBy, last with OrderByDescending. On its own, Solr sorts a missing number as 0 and a missing string last. To do this, SolrCore sorts on `exists(field)` first for properties that can be null, like `double?` and `string`. Properties that can't be null, like `int` and `DateTime`, sort on the value alone.
+- Strings sort by character code, like `StringComparer.Ordinal`, so "Zebra" comes before "apple". C#'s own OrderBy on strings uses the current culture and would put "apple" first.
 - Patterns Solr can't run, like `item.Name.Contains("ik")`, `item.Tags.Count > 1` or comparing two fields, throw a NotSupportedException when you call Where, before anything is sent.
 - To include soft-deleted documents, add `.IgnoreDefaultQueries()`.
 - Contains handles long lists. In testing against Solr 9, 100,000 values worked on both standalone Solr and SolrCloud.
@@ -448,6 +449,14 @@ await foreach (var item in _items.Where(item => item.Active).OrderBy(item => ite
 - A DateTime with Kind Local is converted to UTC first.
 - A DateTime with Kind Unspecified is treated as if it were already UTC, so 12:00 is stored as 12:00 UTC. If yours are in local time, set the Kind, or convert them before you save.
 - Dates read back from Solr always have Kind Utc.
+- Solr keeps dates to the millisecond, so anything smaller is lost.
+- Store a DateOnly in a date field, like `*_dt`. It's saved and searched as midnight UTC.
+
+### Numbers
+
+- Solr has no decimal type. A decimal in a double field comes back with about 16 significant digits.
+- Solr's long fields hold up to long.MaxValue. A larger ulong is changed to long.MaxValue without an error.
+- NaN and infinity can be saved and read back. A range like `item.Price > 0` doesn't match NaN, and matches infinity. Solr sorts NaN after infinity, where C# sorts it first.
 
 ### Fields with more than one value
 
