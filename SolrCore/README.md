@@ -19,6 +19,11 @@ v11.3.0 -
 
 - Added More Like This: `_items.SearchSimilar(item.Id, item => item.Description).Take(5).ToListAsync()` finds the documents that share the most words with one document. QueryBuilder has the MoreLikeThis query.
 - Added tracing. Each request to Solr is a span under the "SolrCore" ActivitySource, `SolrCoreTracing.ActivitySourceName`, with OpenTelemetry's database tags. Queries and documents aren't recorded.
+- Added IncludeChildren to LINQ: `.IncludeChildren(item => item.Parts, part => part.Price < 20, limit: 5)` returns nested documents with each result, which LINQ couldn't do before.
+- Added `Solr.Boost` for LINQ: `.Search(item => Solr.Boost(item.Name == "Bike", 2) || item.Name == "Scooter")`.
+- Changed Any in a LINQ Search to count toward the score, by its best matching child. It used to add nothing, so the order of results can change for searches that use Any. Where is unaffected.
+- Fixed Boost in QueryBuilder writing the number in the current culture, like `^1,3` on a German machine, and rounding it to one decimal place.
+- SolrCore now logs a warning when a QueryBuilder part isn't a Solr parameter, like a ByField outside Q or FQ. Solr ignores those parts.
 
 v11.2.1 -
 

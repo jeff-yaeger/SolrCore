@@ -21,6 +21,8 @@ namespace SolrCore.Connection
         private static readonly Regex HtmlComments = new Regex("<!--.*?-->", RegexOptions.Singleline | RegexOptions.Compiled);
         private static readonly Regex HtmlTags = new Regex("<[^>]*>", RegexOptions.Compiled);
         private static readonly Regex Whitespace = new Regex(@"\s+", RegexOptions.Compiled);
+        private static readonly Regex ParameterName = new Regex(@"^[A-Za-z_][A-Za-z0-9_.]*$", RegexOptions.Compiled);
+        private static readonly Regex FieldNameStart = new Regex(@"^[^:\s""]{1,50}", RegexOptions.Compiled);
 
         private readonly IHttpClientFactory _factory;
         private readonly string _httpClientName;
@@ -29,7 +31,7 @@ namespace SolrCore.Connection
         /// <summary>Creates a connection that sends requests through a named HttpClient.</summary>
         /// <param name="factory">Creates the HttpClient.</param>
         /// <param name="httpClientName">The name of the HttpClient to use.</param>
-        /// <param name="logger">Logs each request at Debug.</param>
+        /// <param name="logger">Logs each request at Debug, and a warning for a QueryBuilder part that isn't a Solr parameter.</param>
         /// <exception cref="ArgumentException"><paramref name="httpClientName"/> is empty.</exception>
         public SolrConnection(IHttpClientFactory factory, string httpClientName, ILogger<SolrConnection>? logger = null)
         {
@@ -78,6 +80,8 @@ namespace SolrCore.Connection
                 _logger.LogDebug("Querying Solr {RequestPath}: {Parameters}", requestPath, readableParameters);
             }
 
+            WarnAboutIgnoredParts(parameters);
+
             var client = GetClient();
             using var activity = SolrActivities.Start("select", coreName, client.BaseAddress);
             try
@@ -98,6 +102,22 @@ namespace SolrCore.Connection
             {
                 SolrActivities.SetError(activity, exception);
                 throw;
+            }
+        }
+
+        // A query like ByField placed straight in a QueryBuilder, instead of inside Q or FQ, becomes a parameter whose name is the query, and Solr ignores it.
+        // Only the start is logged, which is usually the field name, because the rest can hold user data.
+        private void WarnAboutIgnoredParts(IReadOnlyList<KeyValuePair<string, string>> parameters)
+        {
+            foreach (var parameter in parameters)
+            {
+                if (!ParameterName.IsMatch(parameter.Key))
+                {
+                    var start = FieldNameStart.Match(parameter.Key).Value;
+                    _logger.LogWarning(
+                        "Solr ignores a part of this search that starts with \"{Start}\", because it isn't a Solr parameter. Put queries like ByField, Raw or SameOperatorQuery inside Q or FQ.",
+                        start);
+                }
             }
         }
 

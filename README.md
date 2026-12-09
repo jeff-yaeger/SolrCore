@@ -111,6 +111,7 @@ Filtering or searching:
 
 - **Where** filters. Solr caches filters, and they don't change the relevance score. Each Where is sent as its own filter (fq).
 - **Search** is the main query (q), and it decides the score. Use it when the order of results should depend on how well they match.
+- **Solr.Boost** inside a Search makes one part count more: `.Search(item => Solr.Boost(item.Name == "Bike", 2) || item.Name == "Scooter")` puts bikes first. A boost between 0 and 1 makes a part count less. In a Where it changes nothing, because filters don't affect the score.
 
 Running the query:
 
@@ -147,7 +148,18 @@ var query = new QueryBuilder(
 ```
 
 - Q is the main query, FQ is a filter, FL picks the fields to return, and Sort, Start and Rows handle ordering and paging.
-- Combine queries with And, Or, Not and Boost, or with the &, | and ! operators.
+- Combine queries with And, Or, Not and Boost, or with the &, | and ! operators. `&` comes before `|` in C#, the same as AND before OR in Solr.
+- Only Q, FQ, FL, Sort, Start, Rows and the other parameter parts go straight into QueryBuilder. A query like ByField or SameOperatorQuery placed there on its own becomes a parameter Solr ignores, and SolrCore logs a warning. Put it inside Q or FQ.
+
+Long queries read best as named pieces joined with the operators:
+
+```csharp
+var recent = new ByRange(nameof(Item.Created), DateTime.UtcNow.AddDays(-2), DateTime.UtcNow);
+var popsicles = (new ByField(nameof(Item.Name), "Popsicles") & new ByField(nameof(Item.Price), 5.0)).Boost(1.3);
+var bicycles = new ByField(nameof(Item.Name), "Bicycles") & !new ByField(nameof(Item.Type), 3);
+
+var query = new QueryBuilder(new Q(recent & (popsicles | bicycles)), new Rows(10));
+```
 - ByRange takes numbers, dates or Solr date math like "NOW-2DAYS". A null bound is open, so `new ByRange(nameof(Item.Price), null, 100)` means 100 or less.
 - For wildcards or your own Solr syntax, use Raw. Raw is sent exactly as written and is not escaped, so never put user input in it.
 
@@ -566,6 +578,7 @@ var allPartsCheap = await _items.Where(item => item.Parts.All(part => part.Price
 ```
 
 - Any and All work next to other conditions, inside `||` and behind `!`.
+- In a Search, Any scores the item by its best matching part, so `Solr.Boost` works around it too.
 - `item.Parts != null` means the item has at least one part, and `item.Parts == null` means it has none. Solr doesn't keep empty lists, so an item saved with an empty list has no parts.
 - All is true for items without parts, the same as in C#.
 - One level only. Any inside Any, or a part condition that reads the item, like `part.Price > item.Price`, throws a NotSupportedException.
@@ -581,6 +594,21 @@ var parentsWithExpensiveParts = new QueryBuilder(
 
 var response = await _items.GetAsync(parentsWithExpensiveParts);
 ```
+
+**Getting the children back.** Solr leaves nested documents out of results unless you ask for them. With LINQ, use IncludeChildren:
+
+```csharp
+var items = await _items
+    .Where(item => item.Active)
+    .IncludeChildren(item => item.Parts, part => part.Price < 20, limit: 5)
+    .ToListAsync();
+```
+
+- Leave out the filter to get every part, and the limit to get them all.
+- Parts come back in the order they were saved. Solr can't sort them.
+- Call it once for each nested property you want. It works with ToScoredListAsync, AsAsyncEnumerable, GroupBy, and a Select that reads the parts.
+- An item with no matching parts has Parts set to null.
+- One level only: the parts' own nested documents aren't returned.
 
 **Finding the children of a parent.** ChildOf returns the parts of the item you pick with parents. Filter the parts themselves with FQ.
 

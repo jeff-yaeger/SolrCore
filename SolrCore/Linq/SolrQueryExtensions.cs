@@ -124,6 +124,24 @@ namespace SolrCore.Linq
             return repository.Query().SearchSimilar(id, fields);
         }
 
+        /// <summary>Starts a LINQ search that returns a nested document property with each result. Without it, Solr leaves nested documents out.</summary>
+        /// <typeparam name="TKey">The type of the document id.</typeparam>
+        /// <typeparam name="TEntity">The document class.</typeparam>
+        /// <typeparam name="TChild">The nested document class.</typeparam>
+        /// <param name="repository">The repository to search.</param>
+        /// <param name="children">The property that holds the nested documents, like <c>item =&gt; item.Parts</c>.</param>
+        /// <param name="filter">Which children to return. Leave it out to return them all.</param>
+        /// <param name="limit">The most children to return for each result. Leave it out to return them all.</param>
+        /// <returns>A new query.</returns>
+        /// <exception cref="ArgumentException">The property holds values like strings or numbers, not nested documents.</exception>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="limit"/> isn't positive.</exception>
+        /// <exception cref="NotSupportedException">Part of the filter can't be turned into a Solr query.</exception>
+        public static SolrQuery<TKey, TEntity> IncludeChildren<TKey, TEntity, TChild>(this ISolrRepository<TKey, TEntity> repository, Expression<Func<TEntity, IEnumerable<TChild>?>> children, Expression<Func<TChild, bool>>? filter = null, int? limit = null)
+            where TEntity : class where TKey : IEquatable<TKey>
+        {
+            return repository.Query().IncludeChildren(children, filter, limit);
+        }
+
         /// <summary>Starts a LINQ search that returns something made from each document.</summary>
         /// <typeparam name="TKey">The type of the document id.</typeparam>
         /// <typeparam name="TEntity">The document class.</typeparam>

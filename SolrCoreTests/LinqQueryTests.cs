@@ -1,5 +1,6 @@
 namespace SolrCoreTests
 {
+    using System.Globalization;
     using System.Linq.Expressions;
     using Fakes;
     using Microsoft.Extensions.DependencyInjection;
@@ -45,19 +46,19 @@ namespace SolrCoreTests
             "{\"grouped\":{\"name_s\":{\"matches\":4,\"ngroups\":3,\"groups\":[{\"groupValue\":\"Bike\",\"doclist\":{\"numFound\":2,\"start\":0,\"docs\":[{\"id\":\"1\"}]}},{\"groupValue\":5.0,\"doclist\":{\"numFound\":1,\"start\":0,\"docs\":[{\"id\":\"2\"}]}},{\"groupValue\":null,\"doclist\":{\"numFound\":1,\"start\":0,\"docs\":[{\"id\":\"3\"}]}}]}}}";
 
         private const string ExpectedAnyFilter =
-            @"?fq=(active_b:true AND {!parent which=""*:* -_nest_path_:*"" v='(+_nest_path_:\\/parts +price_d:{""100"" TO *])'})&q=*:*&indent=false";
+            @"?fq=(active_b:true AND {!parent which=""*:* -_nest_path_:*"" score=max v='(+_nest_path_:\\/parts +price_d:{""100"" TO *])'})&q=*:*&indent=false";
 
         private const string ExpectedQuotedAnyFilter =
-            @"?fq={!parent which=""*:* -_nest_path_:*"" v='(+_nest_path_:\\/parts +name_s:O\'Brien)'}&q=*:*&indent=false";
+            @"?fq={!parent which=""*:* -_nest_path_:*"" score=max v='(+_nest_path_:\\/parts +name_s:O\'Brien)'}&q=*:*&indent=false";
 
         private const string ExpectedAllFilter =
-            @"?fq=(*:* -({!parent which=""*:* -_nest_path_:*"" v='(+_nest_path_:\\/parts +(*:* -(price_d:[* TO ""10""})))'}))&q=*:*&indent=false";
+            @"?fq=(*:* -({!parent which=""*:* -_nest_path_:*"" score=max v='(+_nest_path_:\\/parts +(*:* -(price_d:[* TO ""10""})))'}))&q=*:*&indent=false";
 
         private const string ExpectedPlainAnyFilter =
-            @"?fq={!parent which=""*:* -_nest_path_:*"" v='(+_nest_path_:\\/parts)'}&q=*:*&indent=false";
+            @"?fq={!parent which=""*:* -_nest_path_:*"" score=max v='(+_nest_path_:\\/parts)'}&q=*:*&indent=false";
 
         private const string ExpectedNoChildrenFilter =
-            @"?fq=(*:* -({!parent which=""*:* -_nest_path_:*"" v='(+_nest_path_:\\/parts)'}))&q=*:*&indent=false";
+            @"?fq=(*:* -({!parent which=""*:* -_nest_path_:*"" score=max v='(+_nest_path_:\\/parts)'}))&q=*:*&indent=false";
 
         private const string ScoredResponse =
             "{\"response\":{\"numFound\":2,\"start\":0,\"docs\":[{\"id\":\"1\",\"name_s\":\"Bike\",\"score\":2.5},{\"id\":\"2\",\"name_s\":\"Bell\",\"score\":0.75}]}}";
@@ -703,6 +704,108 @@ namespace SolrCoreTests
             var query = new QueryBuilder(new Q(new MoreLikeThis(42, new[] { nameof(Item.Name), "description_t" }, minimumTermFrequency: 2, minimumDocumentFrequency: 3)));
 
             Assert.That(query.Render(new Builder(new Dictionary<string, string> { [nameof(Item.Name)] = "name_s" })), Is.EqualTo("?q={!mlt qf=name_s,description_t mintf=2 mindf=3 v='42'}&indent=false"));
+        }
+
+        [Test]
+        public void Boost_InASearch_WrapsThatPartAndAddsTheBoost()
+        {
+            var query = _items.Search(item => Solr.Boost(item.Name == "Bike" && item.Price < 5, 2.5) || item.Active);
+
+            Assert.That(Render(query), Is.EqualTo(@"?q=((name_s:Bike AND price_d:[* TO ""5""})^2.5 OR active_b:true)&indent=false"));
+        }
+
+        [Test]
+        public void Boost_WithAChildCondition_WrapsTheParentQuery()
+        {
+            var query = _items.Search(item => Solr.Boost(item.Parts!.Any(part => part.Price > 5), 0.5));
+
+            Assert.That(Render(query), Does.StartWith("?q=({!parent which=").And.Contains("'})^0.5&"));
+        }
+
+        [TestCase(-1)]
+        [TestCase(double.NaN)]
+        public void Boost_WithANegativeOrMissingNumber_ThrowsArgumentOutOfRangeException(double boost)
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => _items.Search(item => Solr.Boost(item.Active, boost)));
+        }
+
+        [Test]
+        public void Boost_WhenRunAsCSharp_ReturnsTheConditionUnchanged()
+        {
+            Expression<Func<CatalogItem, bool>> predicate = item => Solr.Boost(item.Active, 2);
+            var compiled = predicate.Compile();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(compiled(new CatalogItem { Active = true }), Is.True);
+                Assert.That(compiled(new CatalogItem { Active = false }), Is.False);
+            });
+        }
+
+        [Test]
+        public void Boost_InQueryBuilderOnAGermanMachine_WritesTheNumberWithADot()
+        {
+            var culture = CultureInfo.CurrentCulture;
+            try
+            {
+                CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+
+                var rendered = new ByField("name_s", "Bike").Boost(1.25).Render(new Builder());
+
+                Assert.That(rendered, Is.EqualTo("name_s:Bike^1.25"));
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = culture;
+            }
+        }
+
+        [Test]
+        public void IncludeChildren_WithAFilterAndLimit_AddsAChildTransformerAndItsFilterParameter()
+        {
+            var query = _items.Where(item => item.Active).IncludeChildren(item => item.Parts, part => part.Name == "it's" || part.Price < 20, limit: 3);
+
+            Assert.That(Render(query), Is.EqualTo(
+                @"?fl=*,[child childFilter=$solrcore.children0 limit=3]&fq=active_b:true&q=*:*&indent=false&solrcore.children0=+_nest_path_:""/parts"" +(name_s:it's OR price_d:[* TO ""20""})"));
+        }
+
+        [Test]
+        public void IncludeChildren_WithoutAFilter_ReturnsOnlyThatPropertysChildren()
+        {
+            var query = _items.IncludeChildren(item => item.Parts);
+
+            Assert.That(Render(query), Is.EqualTo(@"?fl=*,[child childFilter=$solrcore.children0]&q=*:*&indent=false&solrcore.children0=_nest_path_:""/parts"""));
+        }
+
+        [Test]
+        public void IncludeChildren_CalledTwiceForTheSameProperty_KeepsTheLastCall()
+        {
+            var query = _items.IncludeChildren(item => item.Parts, limit: 1).IncludeChildren(item => item.Parts, limit: 2);
+
+            Assert.That(Render(query), Does.StartWith("?fl=*,[child childFilter=$solrcore.children0 limit=2]&"));
+        }
+
+        [Test]
+        public async Task IncludeChildren_WithScores_KeepsTheScoreAndTheChildren()
+        {
+            _handler.ResponseContent = ScoredResponse;
+
+            await _items.IncludeChildren(item => item.Parts).ToScoredListAsync();
+
+            Assert.That(Uri.UnescapeDataString(_handler.Requests.Single().Content.Replace('+', ' ')), Does.Contain("fl=*,score,[child childFilter=$solrcore.children0]"));
+        }
+
+        [Test]
+        public void IncludeChildren_WithAPropertyOfValues_ThrowsArgumentException()
+        {
+            Assert.Throws<ArgumentException>(() => _items.IncludeChildren(item => item.Tags));
+        }
+
+        [TestCase(0)]
+        [TestCase(-1)]
+        public void IncludeChildren_WithALimitBelowOne_ThrowsArgumentOutOfRangeException(int limit)
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => _items.IncludeChildren(item => item.Parts, limit: limit));
         }
 
         [Test]

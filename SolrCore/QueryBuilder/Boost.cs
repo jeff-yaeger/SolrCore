@@ -1,8 +1,9 @@
 namespace SolrCore.QueryBuilder
 {
+    using System.Globalization;
     using SolrCore.Query;
 
-    /// <summary>Makes matches of a clause count more, or less, toward the relevance score: <c>a^2.0</c>.</summary>
+    /// <summary>Makes matches of a clause count more, or less, toward the relevance score: <c>a^2</c>.</summary>
     public class Boost : Query
     {
         private readonly double _boost;
@@ -27,7 +28,7 @@ namespace SolrCore.QueryBuilder
         public override void Build(Builder dto)
         {
             _query.Build(dto);
-            dto.Sb.Append($"^{_boost:F1}");
+            dto.Sb.Append('^').Append(_boost.ToString(CultureInfo.InvariantCulture));
         }
     }
-}
+}

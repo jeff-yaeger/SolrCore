@@ -209,7 +209,28 @@ namespace SolrCore.Linq
                 return TranslateChildMatch(call);
             }
 
+            if (call.Method.DeclaringType == typeof(Solr) && call.Method.Name == nameof(Solr.Boost))
+            {
+                return TranslateBoost(call);
+            }
+
             throw Unsupported(call);
+        }
+
+        private Query TranslateBoost(MethodCallExpression call)
+        {
+            if (References(call.Arguments[1]))
+            {
+                throw Unsupported(call);
+            }
+
+            var boost = (double)ExpressionValues.Evaluate(call.Arguments[1])!;
+            if (!double.IsFinite(boost) || boost < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(call), boost, $"The boost in {call} must be zero or more. Solr doesn't accept negative boosts; use a boost between 0 and 1 to lower a score.");
+            }
+
+            return new BoostedQuery(Translate(call.Arguments[0]), boost);
         }
 
         private Query TranslateChildMatch(MethodCallExpression call)

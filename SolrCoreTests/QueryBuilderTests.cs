@@ -33,6 +33,26 @@ namespace SolrCoreTests
         }
 
         [Test]
+        public void Render_WithOperatorsInsteadOfMethods_SendsTheSameQuery()
+        {
+            var date = new DateTime(2023, 4, 22, 12, 0, 0, DateTimeKind.Utc);
+            var withMethods = new ByRange("Date", date.AddDays(-2).ToSolrValue(), date.ToSolrValue()).And(
+                new ByField("Name", "Popsicles").And(
+                    new ByField("Price", 5.0)).Boost(1.3).Or(
+                    new ByField("Name", "Bicycles").And(
+                        new ByField("Type", 3).Not())));
+
+            var recent = new ByRange("Date", date.AddDays(-2), date);
+            var popsicles = (new ByField("Name", "Popsicles") & new ByField("Price", 5.0)).Boost(1.3);
+            var bicycles = new ByField("Name", "Bicycles") & !new ByField("Type", 3);
+            var withOperators = recent & (popsicles | bicycles);
+
+            Assert.That(
+                new QueryBuilder(new Q(withOperators)).Render(new Builder(_translations)),
+                Is.EqualTo(new QueryBuilder(new Q(withMethods)).Render(new Builder(_translations))));
+        }
+
+        [Test]
         public void Render_WhenCalled_ReturnsQueryString()
         {
             _builder = new Builder(_translations, _defaultQueries);
