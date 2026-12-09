@@ -27,6 +27,8 @@ v11.3.0 -
 - Fixed searching for the values AND, OR or NOT, which Solr rejected with a 400 because it read them as operators. ByField and LINQ now escape them.
 - Fixed DateOnly properties throwing when read back from a Solr date field, and searches on DateOnly and TimeOnly finding nothing. A DateOnly is searched as midnight UTC.
 - Fixed saving NaN and infinity, which threw before anything was sent. They're now saved and read as the strings Solr uses, like "NaN".
+- Fixed LINQ searches on enums saved by name finding nothing. A `[JsonConverter]` like JsonStringEnumConverter on the property or the enum type saves the name, but LINQ always searched for the number. LINQ now writes the value with that converter. Comparing such an enum with `<` or `>` now throws a NotSupportedException instead of sending a search that compares names as text.
+- Documented that ByField writes an enum by its name, so for enums saved as numbers, pass the number.
 - Fixed reading a document with exactly one nested document, which threw a JsonException. Solr sends a single child as an object instead of a list. This affected QueryBuilder's Child as well as IncludeChildren.
 
 v11.2.1 -

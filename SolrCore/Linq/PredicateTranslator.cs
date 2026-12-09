@@ -5,6 +5,7 @@ namespace SolrCore.Linq
     using System.Collections.Generic;
     using System.Linq;
     using System.Linq.Expressions;
+    using System.Reflection;
     using SolrCore.Query;
     using SolrCore.QueryBuilder;
 
@@ -156,15 +157,32 @@ namespace SolrCore.Linq
 
             if (FieldPath.TryGetFieldName(comparison.Left, _entity, out var fieldName) && !References(comparison.Right))
             {
-                return TranslateComparison(fieldName, comparison.NodeType, ExpressionValues.Evaluate(comparison.Right), comparison);
+                return TranslateComparison(fieldName, comparison.NodeType, EvaluateAsSaved(comparison.Left, comparison.Right, comparison), comparison);
             }
 
             if (FieldPath.TryGetFieldName(comparison.Right, _entity, out fieldName) && !References(comparison.Left))
             {
-                return TranslateComparison(fieldName, Mirror(comparison.NodeType), ExpressionValues.Evaluate(comparison.Left), comparison);
+                return TranslateComparison(fieldName, Mirror(comparison.NodeType), EvaluateAsSaved(comparison.Right, comparison.Left, comparison), comparison);
             }
 
             throw Unsupported(comparison);
+        }
+
+        // An enum saved by name can only be matched, not compared by size, because Solr would compare the names as text.
+        private object? EvaluateAsSaved(Expression field, Expression valueExpression, BinaryExpression comparison)
+        {
+            var value = ExpressionValues.Evaluate(valueExpression);
+            if (!FieldPath.TryGetMember(field, _entity, out var member))
+            {
+                return value;
+            }
+
+            if (comparison.NodeType is not (ExpressionType.Equal or ExpressionType.NotEqual) && SavedEnumValues.IsSavedAsText(member))
+            {
+                throw new NotSupportedException($"{member.Name} is saved as text by its JsonConverter, so Solr can't tell which value is larger in {comparison}. Use == or Contains instead.");
+            }
+
+            return SavedEnumValues.ToSavedValue(member, value);
         }
 
         // Nested documents aren't a field Solr can search, so a null check on them asks whether the document has any children there.
@@ -278,23 +296,23 @@ namespace SolrCore.Linq
 
         private Query TranslateContains(Expression collection, Expression item, MethodCallExpression call)
         {
-            if (FieldPath.TryGetFieldName(item, _entity, out var fieldName) && !References(collection))
+            if (FieldPath.TryGetMember(item, _entity, out var member) && !References(collection))
             {
-                return TranslateOneOf(fieldName, ExpressionValues.Evaluate(collection) as IEnumerable);
+                return TranslateOneOf(FieldPath.GetFieldName(member), ExpressionValues.Evaluate(collection) as IEnumerable, member);
             }
 
-            if (FieldPath.TryGetFieldName(collection, _entity, out fieldName) && !References(item))
+            if (FieldPath.TryGetMember(collection, _entity, out member) && !References(item))
             {
-                var value = ExpressionValues.Evaluate(item);
-                return value == null ? MatchNothing() : new FieldValueQuery(fieldName, value);
+                var value = SavedEnumValues.ToSavedValue(member, ExpressionValues.Evaluate(item));
+                return value == null ? MatchNothing() : new FieldValueQuery(FieldPath.GetFieldName(member), value);
             }
 
             throw Unsupported(call);
         }
 
-        private static Query TranslateOneOf(string fieldName, IEnumerable? values)
+        private static Query TranslateOneOf(string fieldName, IEnumerable? values, MemberInfo member)
         {
-            var candidates = values?.Cast<object?>().Select(ExpressionValues.ToSolrValue).ToArray() ?? Array.Empty<object?>();
+            var candidates = values?.Cast<object?>().Select(value => SavedEnumValues.ToSavedValue(member, ExpressionValues.ToSolrValue(value))).ToArray() ?? Array.Empty<object?>();
             var matches = new List<Query>();
             foreach (var value in candidates.OfType<object>().Distinct())
             {

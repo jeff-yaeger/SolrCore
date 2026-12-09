@@ -61,10 +61,15 @@ namespace SolrCore.Linq
                 return true;
             }
 
-            var elementType = type.IsArray
+            var elementType = GetElementType(type);
+            return elementType != null && IsSingleValue(elementType);
+        }
+
+        public static Type? GetElementType(Type type)
+        {
+            return type.IsArray
                 ? type.GetElementType()
                 : type.GetInterfaces().Append(type).FirstOrDefault(candidate => candidate.IsGenericType && candidate.GetGenericTypeDefinition() == typeof(IEnumerable<>))?.GetGenericArguments()[0];
-            return elementType != null && IsSingleValue(elementType);
         }
 
         public static bool IsNullable(Type type)
@@ -93,7 +98,7 @@ namespace SolrCore.Linq
             throw new ArgumentException($"Pick a property of the document, like p => p.Price. SolrCore can't use {fieldSelector} as a field.", nameof(fieldSelector));
         }
 
-        private static bool TryGetMember(Expression expression, ParameterExpression entity, [NotNullWhen(true)] out MemberInfo? member)
+        public static bool TryGetMember(Expression expression, ParameterExpression entity, [NotNullWhen(true)] out MemberInfo? member)
         {
             var field = RemoveConversions(expression);
             if (field is MemberExpression { Member.Name: nameof(Nullable<int>.Value), Expression: { } nullableField } && IsNullable(nullableField.Type))

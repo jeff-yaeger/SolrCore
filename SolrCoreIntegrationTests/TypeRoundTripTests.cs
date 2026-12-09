@@ -1,6 +1,7 @@
 namespace SolrCoreIntegrationTests
 {
     using System.Linq.Expressions;
+    using System.Text.Json.Serialization;
     using Microsoft.Extensions.DependencyInjection;
     using SolrCore;
     using SolrCore.Linq;
@@ -19,6 +20,13 @@ namespace SolrCoreIntegrationTests
         {
             Small = 1,
             Large = 2
+        }
+
+        [JsonConverter(typeof(JsonStringEnumConverter))]
+        public enum Shade
+        {
+            Dark = 1,
+            LightGray = 2
         }
 
         [OneTimeSetUp]
@@ -86,6 +94,38 @@ namespace SolrCoreIntegrationTests
             var count = await _samples.Where(item => item.Id == sample.Id && item.Enum == Size.Large).CountAsync();
 
             Assert.That(count, Is.EqualTo(1));
+        }
+
+        // A JsonConverter on the property or the enum type saves the name, so LINQ has to search for the name too.
+        [Test]
+        public async Task Lookups_WithEnumsSavedByName_FindTheDocumentWithLinq()
+        {
+            var sample = new TypeSample { EnumName = Size.Large, Shades = new List<Shade> { Shade.Dark, Shade.LightGray } };
+            await _samples.AddAsync(sample, SolrCommit.Soft);
+            var sizes = new Size?[] { Size.Small, Size.Large };
+            var sameSample = _samples.Where(item => item.Id == sample.Id);
+
+            var equal = await sameSample.Where(item => item.EnumName == Size.Large).CountAsync();
+            var notEqual = await sameSample.Where(item => item.EnumName != Size.Small).CountAsync();
+            var oneOf = await sameSample.Where(item => sizes.Contains(item.EnumName)).CountAsync();
+            var inList = await sameSample.Where(item => item.Shades!.Contains(Shade.LightGray)).CountAsync();
+            var wrongName = await sameSample.Where(item => item.EnumName == Size.Small).CountAsync();
+            var byFieldName = await _samples.GetAsync(new QueryBuilder(new Q(new ByField(nameof(TypeSample.EnumName), Size.Large)), new FQ(new ByField("id", sample.Id))));
+            var byFieldNumber = await _samples.GetAsync(new QueryBuilder(new Q(new ByField(nameof(TypeSample.Enum), (int)Size.Large)), new FQ(new ByField("id", sample.Id))));
+            var readBack = await sameSample.FirstOrDefaultAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(equal, Is.EqualTo(1), "==");
+                Assert.That(notEqual, Is.EqualTo(1), "!=");
+                Assert.That(oneOf, Is.EqualTo(1), "Contains on a list of values");
+                Assert.That(inList, Is.EqualTo(1), "Contains on the property");
+                Assert.That(wrongName, Is.EqualTo(0), "another name");
+                Assert.That(byFieldName.Response.NumFound, Is.EqualTo(1), "ByField with the enum");
+                Assert.That(byFieldNumber.Response.NumFound, Is.EqualTo(0), "ByField with a number on a field that has no value");
+                Assert.That(readBack?.EnumName, Is.EqualTo(Size.Large));
+                Assert.That(readBack?.Shades, Is.EqualTo(new[] { Shade.Dark, Shade.LightGray }));
+            });
         }
 
         private static IEnumerable<TestCaseData> ExactCases()
@@ -196,6 +236,13 @@ namespace SolrCoreIntegrationTests
 
             [SolrFieldName("sample_enum_i")]
             public Size? Enum { get; set; }
+
+            [SolrFieldName("sample_enumname_s")]
+            [JsonConverter(typeof(JsonStringEnumConverter))]
+            public Size? EnumName { get; set; }
+
+            [SolrFieldName("sample_shades_ss")]
+            public List<Shade>? Shades { get; set; }
 
             [SolrFieldName("sample_char_s")]
             public char? Char { get; set; }

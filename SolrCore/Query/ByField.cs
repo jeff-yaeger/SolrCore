@@ -12,7 +12,11 @@ namespace SolrCore.Query
 
         /// <summary>Creates the clause.</summary>
         /// <param name="name">The property name, or the Solr field name.</param>
-        /// <param name="value">The value. Dates are written in Solr's format, and numbers in the invariant culture.</param>
+        /// <param name="value">
+        /// The value. Dates are written in Solr's format, and numbers in the invariant culture.
+        /// An enum is written by its name, like <c>Large</c>, which matches a property saved with JsonStringEnumConverter.
+        /// SolrCore saves other enums as numbers, so pass the number for those: <c>(int)Size.Large</c>.
+        /// </param>
         /// <exception cref="ArgumentNullException"><paramref name="value"/> is null. To find documents without the field, use <see cref="Raw"/> with <c>-field_name:*</c>.</exception>
         public ByField(string name, object value)
         {

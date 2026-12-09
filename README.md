@@ -126,7 +126,7 @@ Running the query:
 Other things to know:
 
 - `==` on a text field matches words, not the exact value. Solr splits text fields like `_t` and `_txt` into words, so `item.Name == "Red Bike"` finds documents containing both words. On string fields like `_s`, `==` is an exact match.
-- Enums are compared as numbers, the way SolrCore saves them.
+- Enums are searched the way they were saved: as numbers, or by name when the property or the enum type has a `[JsonConverter]` like JsonStringEnumConverter. An enum saved by name works with `==`, `!=` and Contains, but `<` and `>` throw a NotSupportedException, because Solr would compare the names as text.
 - A query object can be reused. Where, OrderBy and the rest return a new query and leave the original alone.
 - OrderBy puts missing values where C# puts null: first with OrderBy, last with OrderByDescending. On its own, Solr sorts a missing number as 0 and a missing string last. To do this, SolrCore sorts on `exists(field)` first for properties that can be null, like `double?` and `string`. Properties that can't be null, like `int` and `DateTime`, sort on the value alone.
 - Strings sort by character code, like `StringComparer.Ordinal`, so "Zebra" comes before "apple". C#'s own OrderBy on strings uses the current culture and would put "apple" first.
@@ -150,6 +150,7 @@ var query = new QueryBuilder(
 
 - Q is the main query, FQ is a filter, FL picks the fields to return, and Sort, Start and Rows handle ordering and paging.
 - Combine queries with And, Or, Not and Boost, or with the &, | and ! operators. `&` comes before `|` in C#, the same as AND before OR in Solr.
+- ByField writes an enum by its name, like `Large`. That matches a property saved with JsonStringEnumConverter. SolrCore saves other enums as numbers, so pass the number for those: `new ByField(nameof(Item.Size), (int)Size.Large)`.
 - Only Q, FQ, FL, Sort, Start, Rows and the other parameter parts go straight into QueryBuilder. A query like ByField or SameOperatorQuery placed there on its own becomes a parameter Solr ignores, and SolrCore logs a warning. Put it inside Q or FQ.
 
 Long queries read best as named pieces joined with the operators:

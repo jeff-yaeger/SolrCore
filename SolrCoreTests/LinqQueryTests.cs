@@ -115,6 +115,15 @@ namespace SolrCoreTests
             yield return Case(item => item.Quantity!.Value > 2, "quantity_i:{\"2\" TO *]", "nullable Value");
             yield return Case(item => item.Quantity > 2, "quantity_i:{\"2\" TO *]", "nullable compared directly");
             yield return Case(item => item.Status == CatalogStatus.Sold, "status_i:2", "enum as its number");
+            yield return Case(item => item.Status > CatalogStatus.Draft, "status_i:{\"1\" TO *]", "enum saved as a number compared by size");
+            yield return Case(item => item.StatusName == CatalogStatus.Sold, "statusName_s:Sold", "enum with JsonStringEnumConverter on the property");
+            yield return Case(item => item.StatusName != CatalogStatus.Sold, "(*:* -(statusName_s:Sold))", "enum by name not equal");
+            yield return Case(item => item.StatusName == null, "(*:* -(statusName_s:*))", "enum by name equals null");
+            yield return Case(item => item.Size == CatalogSize.ExtraLarge, "size_s:extra\\-large", "enum with a naming policy on the enum type");
+            yield return Case(item => item.Size == (CatalogSize)99, "size_s:99", "enum value the type doesn't define");
+            yield return Case(item => new[] { CatalogSize.Small, CatalogSize.ExtraLarge }.Contains(item.Size), "(size_s:small OR size_s:extra\\-large)", "Contains with enums saved by name");
+            yield return Case(item => new List<CatalogStatus?> { CatalogStatus.Draft, null }.Contains(item.StatusName), "(statusName_s:Draft OR (*:* -(statusName_s:*)))", "Contains with a nullable enum saved by name");
+            yield return Case(item => item.Sizes!.Contains(CatalogSize.ExtraLarge), "sizes_ss:extra\\-large", "list of enums saved by name");
             yield return Case(item => item.Created >= new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc), "created_dt:[\"2026-01-02T03:04:05Z\" TO *]", "date");
             yield return Case(item => item.Name!.StartsWith("Red B"), "name_s:Red\\ B*", "StartsWith");
             yield return Case(item => item.Tags!.Contains("red"), "tags_ss:red", "field with more than one value");
@@ -205,6 +214,8 @@ namespace SolrCoreTests
             yield return Unsupported(item => (item.Price > 5) == true, "a comparison compared with true");
             yield return Unsupported(item => string.IsNullOrEmpty(item.Name), "IsNullOrEmpty");
             yield return Unsupported(item => item.Price > item.Quantity, "two fields compared");
+            yield return Unsupported(item => item.Size > CatalogSize.Small, "enum saved by name compared by size");
+            yield return Unsupported(item => item.StatusName <= CatalogStatus.Sold, "nullable enum saved by name compared by size");
             yield return Unsupported(item => item.Name == item.Description, "two text fields compared");
             yield return Unsupported(item => item.Name!.EndsWith("e"), "EndsWith");
             yield return Unsupported(item => item.Name!.ToLower() == "bike", "a method on a field");
