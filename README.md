@@ -205,6 +205,7 @@ var onSaleCount = response.Facets.GetCount("onSale");
 - **FacetByQuery** counts the results that match a lambda. Read it back by the name you gave it.
 - Each bucket has a Value and a Count. Values come back as text, the way Solr sends them: "Trek", "100.0" or "2026-01-01T00:00:00Z".
 - Facets count every match, not just the page that came back. Use `.Take(0)` when you only need the counts.
+- When nothing matches, Solr sends no buckets, so GetBuckets returns an empty list, even for FacetByRange.
 - FacetBy and FacetByRange are named after the property, so `response.Facets.GetBuckets(nameof(Item.Brand))` reads the same facet as `response.GetBuckets(item => item.Brand)`.
 - Each facet needs its own name. To put FacetBy and FacetByRange on one field, name one yourself with `.Facet(new TermsFacet("brandCounts", nameof(Item.Brand)))`.
 - With QueryBuilder, add `new JsonFacet(new TermsFacet("brands", nameof(Item.Brand)))` and read `response.Facets.GetBuckets("brands")`.
@@ -254,7 +255,7 @@ var averagePerBrand = response.GetBuckets(item => item.Brand).Select(brand => br
 
 - The statistics are Minimum, Maximum, Average, Sum and DistinctCount.
 - A stat is named after what it works out, like AveragePrice. Pass a name for a different one, which you need for two of the same stat on one field.
-- GetStat returns null when no matching document has a value, the same as C#. For dates, use `response.Facets.GetStatText(name)`, which returns the date as Solr writes it.
+- GetStat works like C# when no matching document has a value: Minimum, Maximum and Average return null, and Sum and DistinctCount return 0. When nothing matches at all, every stat returns null. For dates, use `response.Facets.GetStatText(name)`, which returns the date as Solr writes it.
 - On SolrCloud, DistinctCount is exact for small numbers of values but becomes an estimate when a shard has many, the way Solr's unique() works.
 - With QueryBuilder, add `new StatFacet("lowestPrice", FacetStatistic.Minimum, nameof(Item.Price))` to a JsonFacet or to SubFacets.
 
@@ -440,7 +441,7 @@ await foreach (var item in _items.Where(item => item.Active).OrderBy(item => ite
 
 ### Empty and missing values
 
-- An empty string searches for an empty value. Solr's default schema drops blank values when it saves a document, so with that schema an empty string matches nothing.
+- An empty string searches for an empty value. Solr's default schema drops blank values when it saves a document, so with that schema an empty string usually matches nothing. Atomic updates are the exception: a Set or Add with an empty string keeps it, and a search for an empty string then finds it.
 - A null value throws an ArgumentNullException before anything is sent to Solr. To find documents where a field is missing, use `new Raw("-name_s:*")`.
 
 ### Dates
@@ -488,6 +489,8 @@ await _items.UpdateAsync(new ItemUpdate { Id = id, Price = new Set(99.0) });
 ```
 
 The updates are Set, Add, AddDistinct, Remove and Increment.
+
+Solr 8, 9 and 10 can fail with a 500 error when an Increment or Remove changes a field that an earlier update emptied, with a Set to null or a Remove of its last value, and nothing was committed in between. This is a bug in Solr. To avoid it, send the update that empties the field with `SolrCommit.Soft`.
 
 ## Deleting and soft deletes
 

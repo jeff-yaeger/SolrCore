@@ -77,7 +77,7 @@ namespace SolrCoreIntegrationTests
             }
         }
 
-        private static Expression CreateCondition(Random random, ParameterExpression product, int depth)
+        internal static Expression CreateCondition(Random random, ParameterExpression product, int depth)
         {
             if (depth == 0)
             {
@@ -178,7 +178,7 @@ namespace SolrCoreIntegrationTests
             };
         }
 
-        private static Product CreateProduct(Random random)
+        internal static Product CreateProduct(Random random)
         {
             var tags = TagValues.Where(_ => random.Next(3) == 0).ToList();
             var parts = Enumerable.Range(0, random.Next(4)).Select(_ => new Part { Name = Pick(random, Names), Price = Pick(random, Prices) }).ToList();
