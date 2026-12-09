@@ -777,7 +777,7 @@ namespace SolrCoreTests
             var query = _items.Where(item => item.Active).IncludeChildren(item => item.Parts, part => part.Name == "it's" || part.Price < 20, limit: 3);
 
             Assert.That(Render(query), Is.EqualTo(
-                @"?fl=*,[child childFilter=$solrcore.children0 limit=3]&fq=active_b:true&q=*:*&indent=false&solrcore.children0=+_nest_path_:""/parts"" +(name_s:it's OR price_d:[* TO ""20""})"));
+                @"?fl=*,[child childFilter=$solrcore.children.parts limit=3]&fq=active_b:true&q=*:*&indent=false&solrcore.children.parts=+_nest_path_:""/parts"" +(name_s:it's OR price_d:[* TO ""20""})"));
         }
 
         [Test]
@@ -785,7 +785,7 @@ namespace SolrCoreTests
         {
             var query = _items.IncludeChildren(item => item.Parts);
 
-            Assert.That(Render(query), Is.EqualTo(@"?fl=*,[child childFilter=$solrcore.children0 limit=-1]&q=*:*&indent=false&solrcore.children0=_nest_path_:""/parts"""));
+            Assert.That(Render(query), Is.EqualTo(@"?fl=*,[child childFilter=$solrcore.children.parts limit=-1]&q=*:*&indent=false&solrcore.children.parts=_nest_path_:""/parts"""));
         }
 
         [Test]
@@ -793,7 +793,7 @@ namespace SolrCoreTests
         {
             var query = _items.IncludeChildren(item => item.Parts, limit: 1).IncludeChildren(item => item.Parts, limit: 2);
 
-            Assert.That(Render(query), Does.StartWith("?fl=*,[child childFilter=$solrcore.children0 limit=2]&"));
+            Assert.That(Render(query), Does.StartWith("?fl=*,[child childFilter=$solrcore.children.parts limit=2]&"));
         }
 
         [Test]
@@ -803,7 +803,7 @@ namespace SolrCoreTests
 
             await _items.IncludeChildren(item => item.Parts).ToScoredListAsync();
 
-            Assert.That(Uri.UnescapeDataString(_handler.Requests.Single().Content.Replace('+', ' ')), Does.Contain("fl=*,score,[child childFilter=$solrcore.children0 limit=-1]"));
+            Assert.That(Uri.UnescapeDataString(_handler.Requests.Single().Content.Replace('+', ' ')), Does.Contain("fl=*,score,[child childFilter=$solrcore.children.parts limit=-1]"));
         }
 
         [Test]
@@ -843,7 +843,7 @@ namespace SolrCoreTests
             var query = _items.IncludeChildren(item => item.Parts!.Where(part => part.Name == "Bell").Take(2), part => part.Price < 20, limit: 5);
 
             Assert.That(Render(query), Is.EqualTo(
-                @"?fl=*,[child childFilter=$solrcore.children0 limit=2]&q=*:*&indent=false&solrcore.children0=+_nest_path_:""/parts"" +(price_d:[* TO ""20""} AND name_s:Bell)"));
+                @"?fl=*,[child childFilter=$solrcore.children.parts limit=2]&q=*:*&indent=false&solrcore.children.parts=+_nest_path_:""/parts"" +(price_d:[* TO ""20""} AND name_s:Bell)"));
         }
 
         [Test]
@@ -867,7 +867,7 @@ namespace SolrCoreTests
         {
             var query = _items.IncludeChildren(item => item.Parts!.OrderBy(part => part.Price)).IncludeChildren(item => item.Accessories);
 
-            Assert.That(Render(query), Does.StartWith("?fl=*,parts:[subquery],[child childFilter=$solrcore.children1 limit=-1]&"));
+            Assert.That(Render(query), Does.StartWith("?fl=*,parts:[subquery],[child childFilter=$solrcore.children.accessories limit=-1]&"));
         }
 
         [Test]

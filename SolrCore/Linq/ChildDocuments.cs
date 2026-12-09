@@ -18,23 +18,64 @@ namespace SolrCore.Linq
         private const string ParameterPrefix = "solrcore.children";
         private const string SavedOrder = "_docid_ asc";
 
-        private readonly Query? _filter;
+        private readonly IQuery? _childFields;
+        private readonly IQuery? _filter;
         private readonly int? _limit;
+        private readonly bool _parentListsFields;
         private readonly int? _skip;
         private readonly SortField[] _sortFields;
 
-        private ChildDocuments(string fieldName, Query? filter, int? limit, int? skip, SortField[] sortFields)
+        private ChildDocuments(string fieldName, IQuery? filter, int? limit, int? skip, SortField[] sortFields, IQuery? childFields, bool parentListsFields)
         {
             FieldName = fieldName;
             _filter = filter;
             _limit = limit;
             _skip = skip;
             _sortFields = sortFields;
+            _childFields = childFields;
+            _parentListsFields = parentListsFields;
         }
 
         public string FieldName { get; }
 
-        private bool UsesSubquery => _sortFields.Length > 0 || _skip.HasValue;
+        // [child] gives the children only the fields in the parent's field list, and drops them unless that list names the property,
+        // so when the parent lists its fields, a subquery is the only way to return the children whole.
+        public bool UsesSubquery => _sortFields.Length > 0 || _skip.HasValue || _parentListsFields;
+
+        private string ParameterName => $"{ParameterPrefix}.{FieldName}";
+
+        public Query CreateTransformer()
+        {
+            return UsesSubquery ? new Parameter(_ => $"{FieldName}:[subquery]") : new Parameter(RenderChildTransformer);
+        }
+
+        public IEnumerable<Query> CreateParameters()
+        {
+            if (!UsesSubquery)
+            {
+                yield return new Parameter(builder => $"{ParameterName}={RenderFilter(builder)}");
+                yield break;
+            }
+
+            // The children of a document share its id in _root_. The term parser reads the id whole, where the terms parser would split it at commas.
+            yield return new Parameter(_ => $"{FieldName}.q={{!term f=_root_ v=$row.id}}");
+            yield return new Parameter(builder => $"{FieldName}.fq={RenderFilter(builder)}");
+            yield return new Parameter(builder => _childFields == null ? $"{FieldName}.fl=*" : $"{FieldName}.{_childFields.Render(new Builder(builder.Translations))}");
+            yield return new Parameter(_ => $"{FieldName}.rows={(_limit ?? MostSubqueryChildren).ToString(CultureInfo.InvariantCulture)}");
+            if (_skip.HasValue)
+            {
+                yield return new Parameter(_ => $"{FieldName}.start={_skip.Value.ToString(CultureInfo.InvariantCulture)}");
+            }
+
+            // Ties keep the order the children were saved in, the way LINQ's OrderBy does.
+            yield return new SortFields(_sortFields, $"{FieldName}.sort", SavedOrder);
+        }
+
+        // QueryBuilder's Child already holds Solr names and query parts, so it only needs them put together.
+        public static ChildDocuments Create(string fieldName, IQuery? filter, int? limit, int? skip, IEnumerable<SortField> sortFields, IQuery? childFields, bool parentListsFields)
+        {
+            return new ChildDocuments(fieldName, filter, limit, skip, sortFields.ToArray(), childFields, parentListsFields);
+        }
 
         // Reads Where, OrderBy, ThenBy, Skip and Take written on the property, like item => item.Parts.Where(...).OrderBy(...).Take(5), the way EF Core's Include does.
         public static ChildDocuments Create(LambdaExpression children, LambdaExpression? filter, int? limit)
@@ -100,34 +141,7 @@ namespace SolrCore.Linq
                 _ => new AndOperator(childFilters)
             };
             var mostChildren = take.HasValue && limit.HasValue ? Math.Min(take.Value, limit.Value) : take ?? limit;
-            return new ChildDocuments(fieldName, combinedFilter, mostChildren, skip, sortFields.ToArray());
-        }
-
-        public Query CreateTransformer(int index)
-        {
-            return UsesSubquery ? new Parameter(_ => $"{FieldName}:[subquery]") : new Parameter(_ => RenderChildTransformer(index));
-        }
-
-        public IEnumerable<Query> CreateParameters(int index)
-        {
-            if (!UsesSubquery)
-            {
-                yield return new Parameter(builder => $"{GetParameterName(index)}={RenderFilter(builder)}");
-                yield break;
-            }
-
-            // The children of a document share its id in _root_. The term parser reads the id whole, where the terms parser would split it at commas.
-            yield return new Parameter(_ => $"{FieldName}.q={{!term f=_root_ v=$row.id}}");
-            yield return new Parameter(builder => $"{FieldName}.fq={RenderFilter(builder)}");
-            yield return new Parameter(_ => $"{FieldName}.fl=*");
-            yield return new Parameter(_ => $"{FieldName}.rows={(_limit ?? MostSubqueryChildren).ToString(CultureInfo.InvariantCulture)}");
-            if (_skip.HasValue)
-            {
-                yield return new Parameter(_ => $"{FieldName}.start={_skip.Value.ToString(CultureInfo.InvariantCulture)}");
-            }
-
-            // Ties keep the order the children were saved in, the way LINQ's OrderBy does.
-            yield return new SortFields(_sortFields, $"{FieldName}.sort", SavedOrder);
+            return new ChildDocuments(fieldName, combinedFilter, mostChildren, skip, sortFields.ToArray(), childFields: null, parentListsFields: false);
         }
 
         private static LambdaExpression GetLambda(MethodCallExpression step, LambdaExpression children)
@@ -150,17 +164,13 @@ namespace SolrCore.Linq
             throw new ArgumentOutOfRangeException(nameof(children), $"{step.Method.Name} in {children} needs a number of at least {minimum}.");
         }
 
-        private static string GetParameterName(int index)
-        {
-            return ParameterPrefix + index.ToString(CultureInfo.InvariantCulture);
-        }
-
         // The filter goes in its own parameter, referenced as $name, because the transformer can't read a quote or a backslash inside its own options.
         // Solr 8 returns only 10 children unless a limit is given, and -1 means every child on every version.
-        private string RenderChildTransformer(int index)
+        private string RenderChildTransformer(Builder builder)
         {
             var limit = (_limit ?? -1).ToString(CultureInfo.InvariantCulture);
-            return $"[child childFilter=${GetParameterName(index)} limit={limit}]";
+            var childFields = _childFields == null ? string.Empty : " " + _childFields.Render(new Builder(builder.Translations));
+            return $"[child childFilter=${ParameterName} limit={limit}{childFields}]";
         }
 
         // _nest_path_ keeps other nested properties out. Quoting the path avoids escaping its slash, which Solr reads as the start of a regex.

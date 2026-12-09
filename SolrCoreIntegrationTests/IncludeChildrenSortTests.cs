@@ -4,6 +4,8 @@ namespace SolrCoreIntegrationTests
     using Models;
     using SolrCore;
     using SolrCore.Linq;
+    using SolrCore.Query;
+    using SolrCore.QueryBuilder;
 
     // Builds random Where, OrderBy, ThenBy, Skip and Take chains on Product.Parts from a fixed seed, and expects Solr to return the parts
     // the same chain gives in C#, in the same order. Strings are compared by character code, because that's how Solr sorts a string field.
@@ -52,6 +54,38 @@ namespace SolrCoreIntegrationTests
                 Assert.That(listed.ToDictionary(product => product.Id, GetPartIds), Is.EqualTo(expected), "ToListAsync");
                 Assert.That(paged.ToDictionary(product => product.Id, GetPartIds), Is.EqualTo(expected), "AsAsyncEnumerable");
             });
+        }
+
+        [TestCaseSource(nameof(Cases))]
+        public async Task Child_WithARandomCaseInQueryBuilder_ReturnsThePartsCSharpGives(ChildCase childCase)
+        {
+            var expected = _products.ToDictionary(product => product.Id, product => GetPartIdsInCSharp(product, childCase, includeMaxPrice: true));
+            var tagged = new Q(new ByField<Product>(nameof(Product.Tag), _tag));
+
+            var allFields = await SolrServer.Products.GetAsync(new QueryBuilder(tagged, new FL(BuildChild(childCase)), new Rows(ProductCount)));
+            var listedFields = await SolrServer.Products.GetAsync(
+                new QueryBuilder(tagged, new FL(new Fields<Product>(nameof(Product.Id), nameof(Product.Name)), BuildChild(childCase)), new Rows(ProductCount)));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(allFields.Response.Docs.ToDictionary(product => product.Id, GetPartIds), Is.EqualTo(expected), "every parent field");
+                Assert.That(listedFields.Response.Docs.ToDictionary(product => product.Id, GetPartIds), Is.EqualTo(expected), "listed parent fields");
+            });
+        }
+
+        // Solr's [subquery] finds the children by the parent's id, so a sorted Child adds the id when the field list leaves it out.
+        [Test]
+        public async Task Child_WithASortAndAFieldListWithoutTheId_StillReturnsTheParts()
+        {
+            var product = _products.MaxBy(product => product.Parts?.Count ?? 0)!;
+            var expected = product.Parts!.OrderBy(part => part.Price).Select(part => part.Id);
+            var query = new QueryBuilder(
+                new Q(new ByField("id", product.Id)),
+                new FL(new Fields<Product>(nameof(Product.Name)), new Child(nameof(Product.Parts), new Sort<Part>(nameof(Part.Price)))));
+
+            var response = await SolrServer.Products.GetAsync(query);
+
+            Assert.That(response.Response.Docs.Single().Parts?.Select(part => part.Id), Is.EqualTo(expected));
         }
 
         [Test]
@@ -160,7 +194,8 @@ namespace SolrCoreIntegrationTests
         }
 
         // The same chain the test sends to Solr, built as an expression. For the C# answer, strings get an ordinal comparer, because Solr sorts them by character code.
-        private static Expression<Func<Product, IEnumerable<Part>?>> BuildChain(ChildCase childCase, bool ordinal)
+        // QueryBuilder's ByRange includes its end, so its answer keeps parts priced at the maximum.
+        private static Expression<Func<Product, IEnumerable<Part>?>> BuildChain(ChildCase childCase, bool ordinal, bool includeMaxPrice = false)
         {
             var product = Expression.Parameter(typeof(Product), "product");
             var part = Expression.Parameter(typeof(Part), "part");
@@ -173,7 +208,9 @@ namespace SolrCoreIntegrationTests
 
             if (childCase.MaxPrice != null)
             {
-                var cheaper = Expression.LessThan(Expression.Property(part, nameof(Part.Price)), Expression.Constant(childCase.MaxPrice, typeof(double?)));
+                var price = Expression.Property(part, nameof(Part.Price));
+                var maxPrice = Expression.Constant(childCase.MaxPrice, typeof(double?));
+                var cheaper = includeMaxPrice ? Expression.LessThanOrEqual(price, maxPrice) : Expression.LessThan(price, maxPrice);
                 parts = Expression.Call(typeof(Enumerable), nameof(Enumerable.Where), new[] { typeof(Part) }, parts, Expression.Lambda<Func<Part, bool>>(cheaper, part));
             }
 
@@ -202,15 +239,43 @@ namespace SolrCoreIntegrationTests
         }
 
         // Solr leaves the property out when no part matches, so an empty list is null here too.
-        private static List<string>? GetPartIdsInCSharp(Product product, ChildCase childCase)
+        private static List<string>? GetPartIdsInCSharp(Product product, ChildCase childCase, bool includeMaxPrice = false)
         {
             if (product.Parts == null)
             {
                 return null;
             }
 
-            var ids = BuildChain(childCase, ordinal: true).Compile()(product)!.Select(part => part.Id).ToList();
+            var ids = BuildChain(childCase, ordinal: true, includeMaxPrice).Compile()(product)!.Select(part => part.Id).ToList();
             return ids.Count == 0 ? null : ids;
+        }
+
+        // The same case written with QueryBuilder parts: each filter in its own ChildFilter, a Sort for each key, Start for Skip and Limit for Take.
+        private static Child BuildChild(ChildCase childCase)
+        {
+            var parts = new List<IQuery>();
+            if (childCase.Name != null)
+            {
+                parts.Add(new ChildFilter(new ByField<Part>(nameof(Part.Name), childCase.Name)));
+            }
+
+            if (childCase.MaxPrice != null)
+            {
+                parts.Add(new ChildFilter(new ByRange<Part>(nameof(Part.Price), null, childCase.MaxPrice)));
+            }
+
+            parts.AddRange(childCase.Sort.Select(key => new Sort<Part>(key.Property, key.Descending ? SortDirection.Desc : SortDirection.Asc)));
+            if (childCase.Skip != null)
+            {
+                parts.Add(new Start(childCase.Skip.Value));
+            }
+
+            if (childCase.Take != null)
+            {
+                parts.Add(new Limit(childCase.Take.Value));
+            }
+
+            return new Child(nameof(Product.Parts), parts.ToArray());
         }
 
         private static List<string>? GetPartIds(Product product)

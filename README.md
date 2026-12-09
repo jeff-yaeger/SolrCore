@@ -640,6 +640,26 @@ var items = await _items
 - If Parts is nullable, write `item.Parts!.OrderBy(...)` to quiet the compiler. SolrCore never runs the lambda, so the `!` is safe.
 - Sorted parts need the default serializer, which reads Solr's subquery results. A serializer of your own has to read `{ "numFound": 3, "docs": [...] }` into the list.
 
+With QueryBuilder, give Child the property name and put it in FL. ChildFilter, Sort, Start and Limit inside it work like LINQ's Where, OrderBy, Skip and Take:
+
+```csharp
+var withCheapestParts = new QueryBuilder(
+    new Q(new ByField(nameof(Item.Active), true)),
+    new FL(
+        new Fields(nameof(Item.Name), nameof(Item.Price)),
+        new Child(
+            nameof(Item.Parts),
+            new ChildFilter(new ByRange<Part>(nameof(Part.Price), null, 20)),
+            new Sort<Part>(nameof(Part.Price)),
+            new Limit(5))));
+```
+
+- Use Sort<Part>, so the part's property names turn into its Solr field names. Several Sorts sort the way OrderBy and ThenBy do.
+- It returns the same parts in the same order as IncludeChildren, including where missing values go and the 10,000 ceiling.
+- A parent field list, like the Fields above, also makes SolrCore use [subquery], even without a sort. Solr's [child] transformer drops the children unless the parent's field list names the property, and then gives them only the parent's fields.
+- With [subquery], SolrCore adds id to the parent's fields, because Solr finds the parts by the parent's id.
+- A Child without a property name works as before: it returns every nested property, and Solr ignores a Sort inside it.
+
 **Finding the children of a parent.** ChildOf returns the parts of the item you pick with parents. Filter the parts themselves with FQ.
 
 ```csharp

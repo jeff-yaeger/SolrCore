@@ -120,6 +120,10 @@ namespace SolrCore.QueryBuilder
             if (_fields != null)
             {
                 yield return _fields;
+                foreach (var childParameter in _fields.GetChildParameters(dto))
+                {
+                    yield return childParameter;
+                }
             }
 
             foreach (var filterQuery in _filterQueries)

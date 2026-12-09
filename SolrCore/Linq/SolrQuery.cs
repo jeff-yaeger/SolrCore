@@ -559,7 +559,7 @@ namespace SolrCore.Linq
                 return Array.Empty<IQuery>();
             }
 
-            var parameters = _children.SelectMany((child, index) => child.CreateParameters(index)).Cast<IQuery>().ToList();
+            var parameters = _children.SelectMany(child => child.CreateParameters()).Cast<IQuery>().ToList();
             if (!extraParameters.Any(parameter => parameter is FL))
             {
                 parameters.Add(CreateFieldList(AllFields));
@@ -570,7 +570,7 @@ namespace SolrCore.Linq
 
         private FL CreateFieldList(params string[] fieldNames)
         {
-            var transformers = _children.Select((child, index) => (IQuery)child.CreateTransformer(index));
+            var transformers = _children.Select(child => (IQuery)child.CreateTransformer());
             return new FL(transformers.Prepend(new Fields(fieldNames)).ToArray());
         }
 

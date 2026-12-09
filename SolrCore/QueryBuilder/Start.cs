@@ -16,6 +16,8 @@ namespace SolrCore.QueryBuilder
             _start = start;
         }
 
+        internal int Value => _start;
+
         /// <inheritdoc />
         public override string Render(Builder dto)
         {
