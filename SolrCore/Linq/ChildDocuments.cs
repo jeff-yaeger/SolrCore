@@ -47,10 +47,11 @@ namespace SolrCore.Linq
                 _limit = limit;
             }
 
+            // Solr 8 returns only 10 children unless a limit is given, and -1 means every child on every version.
             public override string Render(Builder builder)
             {
-                var limit = _limit.HasValue ? $" limit={_limit.Value.ToString(CultureInfo.InvariantCulture)}" : string.Empty;
-                return $"[child childFilter=${_parameterName}{limit}]";
+                var limit = (_limit ?? -1).ToString(CultureInfo.InvariantCulture);
+                return $"[child childFilter=${_parameterName} limit={limit}]";
             }
         }
 

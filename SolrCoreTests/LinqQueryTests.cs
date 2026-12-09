@@ -774,7 +774,7 @@ namespace SolrCoreTests
         {
             var query = _items.IncludeChildren(item => item.Parts);
 
-            Assert.That(Render(query), Is.EqualTo(@"?fl=*,[child childFilter=$solrcore.children0]&q=*:*&indent=false&solrcore.children0=_nest_path_:""/parts"""));
+            Assert.That(Render(query), Is.EqualTo(@"?fl=*,[child childFilter=$solrcore.children0 limit=-1]&q=*:*&indent=false&solrcore.children0=_nest_path_:""/parts"""));
         }
 
         [Test]
@@ -792,7 +792,7 @@ namespace SolrCoreTests
 
             await _items.IncludeChildren(item => item.Parts).ToScoredListAsync();
 
-            Assert.That(Uri.UnescapeDataString(_handler.Requests.Single().Content.Replace('+', ' ')), Does.Contain("fl=*,score,[child childFilter=$solrcore.children0]"));
+            Assert.That(Uri.UnescapeDataString(_handler.Requests.Single().Content.Replace('+', ' ')), Does.Contain("fl=*,score,[child childFilter=$solrcore.children0 limit=-1]"));
         }
 
         [Test]
