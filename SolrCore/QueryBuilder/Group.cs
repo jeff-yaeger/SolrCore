@@ -28,6 +28,9 @@ namespace SolrCore.QueryBuilder
             yield return new Parameter("group.field", GetFieldName(_fieldName, dto.Translations));
             yield return new Parameter("group.limit", _limit.ToString(CultureInfo.InvariantCulture));
             yield return new Parameter("group.ngroups", "true");
+            // On SolrCloud, Solr only asks a shard for a group's documents if that shard ranked the group in its own top groups,
+            // so a group could miss documents. Any facet request makes Solr ask every shard.
+            yield return new Parameter("facet", "true");
         }
     }
 }

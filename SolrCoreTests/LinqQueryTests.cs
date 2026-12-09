@@ -635,7 +635,7 @@ namespace SolrCoreTests
         {
             var query = _items.OrderBy(item => item.Price).GroupBy(item => item.Name, perGroup: 3).Take(5);
 
-            Assert.That(query.ToQueryBuilder().Render(new Builder()), Is.EqualTo("?q=*:*&rows=5&indent=false&sort=exists(price_d) asc,price_d asc&group=true&group.field=name_s&group.limit=3&group.ngroups=true"));
+            Assert.That(query.ToQueryBuilder().Render(new Builder()), Is.EqualTo("?q=*:*&rows=5&indent=false&sort=exists(price_d) asc,price_d asc&group=true&group.field=name_s&group.limit=3&group.ngroups=true&facet=true"));
         }
 
         [Test]

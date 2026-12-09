@@ -15,6 +15,10 @@ Tested against Solr 9.11 and 10.1, standalone and SolrCloud.
 
 Changes:
 
+v11.2.1 -
+
+- Fixed grouping on SolrCloud returning groups with missing documents and too low a NumFound, when a group's documents were on more than one shard. SolrCore now sends facet=true with every grouped search, which makes Solr ask every shard for each group's documents. The group count can still be too high on SolrCloud, as the README explains.
+
 v11.2.0 -
 
 - Fixed DeleteAsync with a query leaving nested documents behind. Deleting parents by query now deletes their nested documents too, the way deleting by id always has. Types without nested document properties send the same query as before.
