@@ -33,6 +33,26 @@ namespace SolrCoreTests
         }
 
         [Test]
+        public void Render_WithOperatorsInsteadOfMethods_SendsTheSameQuery()
+        {
+            var date = new DateTime(2023, 4, 22, 12, 0, 0, DateTimeKind.Utc);
+            var withMethods = new ByRange("Date", date.AddDays(-2).ToSolrValue(), date.ToSolrValue()).And(
+                new ByField("Name", "Popsicles").And(
+                    new ByField("Price", 5.0)).Boost(1.3).Or(
+                    new ByField("Name", "Bicycles").And(
+                        new ByField("Type", 3).Not())));
+
+            var recent = new ByRange("Date", date.AddDays(-2), date);
+            var popsicles = (new ByField("Name", "Popsicles") & new ByField("Price", 5.0)).Boost(1.3);
+            var bicycles = new ByField("Name", "Bicycles") & !new ByField("Type", 3);
+            var withOperators = recent & (popsicles | bicycles);
+
+            Assert.That(
+                new QueryBuilder(new Q(withOperators)).Render(new Builder(_translations)),
+                Is.EqualTo(new QueryBuilder(new Q(withMethods)).Render(new Builder(_translations))));
+        }
+
+        [Test]
         public void Render_WhenCalled_ReturnsQueryString()
         {
             _builder = new Builder(_translations, _defaultQueries);
@@ -80,6 +100,63 @@ namespace SolrCoreTests
                 "?fl=name_s,price_d,Random,[child childFilter=(child_createdDate_dt:[\"NOW-2DAYS\" TO \"NOW\"] OR (child_name_s:Bob AND child_type_i:15)) limit=10 sort=child_price_d desc fl=child_price_d,child_type_i]&fq=price_d:99.0&fq=type_i:1&fq=active_b:true&q.op=AND&q=(date_dt:[\"2023-04-20T12:00:00Z\" TO \"2023-04-22T12:00:00Z\"] AND ((name_s:Popsicles AND price_d:5)^1.3 OR (name_s:Bicycles AND  NOT type_i:3)))&rows=10&sort=name_s desc&start=1&indent=true&id:\"1\" id:\"2\"&id:\"3\" id:\"Cheese\"";
 
             Assert.That(result, Is.EqualTo(compare));
+        }
+
+        [Test]
+        public void Render_WithAChildPropertyAndASort_SortsTheChildrenWithASubquery()
+        {
+            var translations = new Dictionary<string, string>(_translations) { { "Parts", "parts" } };
+            var queryBuilder = new QueryBuilder(
+                new Q(new ByField("Name", "Bike")),
+                new FL(
+                    new Fields("Name"),
+                    new Child(
+                        "Parts",
+                        new ChildFilter(new ByRange<ItemChild>(nameof(ItemChild.Price), null, 20)),
+                        new Sort<ItemChild>(nameof(ItemChild.Price), SortDirection.Desc),
+                        new Sort<ItemChild>(nameof(ItemChild.Name)),
+                        new Start(1),
+                        new Limit(3),
+                        new FL(new Fields<ItemChild>(nameof(ItemChild.Name), nameof(ItemChild.Price))))));
+
+            Assert.That(queryBuilder.Render(new Builder(translations)), Is.EqualTo(
+                @"?fl=name_s,id,parts:[subquery]&parts.q={!term f=_root_ v=$row.id}&parts.fq=+_nest_path_:""/parts"" +(child_price_d:[* TO ""20""])"
+                + "&parts.fl=child_name_s,child_price_d&parts.rows=3&parts.start=1"
+                + "&parts.sort=exists(child_price_d) desc,child_price_d desc,exists(child_name_s) asc,child_name_s asc,_docid_ asc&q=name_s:Bike&indent=false"));
+        }
+
+        [Test]
+        public void Render_WithAChildPropertyAndNoSort_ReturnsThatPropertysChildrenWithTheChildTransformer()
+        {
+            var translations = new Dictionary<string, string>(_translations) { { "Parts", "parts" } };
+            var queryBuilder = new QueryBuilder(new FL(new Child("Parts", new ChildFilter(new ByField<ItemChild>(nameof(ItemChild.Name), "it's")), new Limit(2))));
+
+            Assert.That(queryBuilder.Render(new Builder(translations)), Is.EqualTo(
+                @"?fl=*,[child childFilter=$solrcore.children.parts limit=2]&solrcore.children.parts=+_nest_path_:""/parts"" +(child_name_s:it's)&q=*:*&indent=false"));
+        }
+
+        [Test]
+        public void Render_WithAChildPropertyAndAParentFieldList_KeepsTheSavedOrderWithASubquery()
+        {
+            var translations = new Dictionary<string, string>(_translations) { { "Parts", "parts" } };
+            var queryBuilder = new QueryBuilder(new FL(new Fields("Name"), new Child("Parts")));
+
+            Assert.That(queryBuilder.Render(new Builder(translations)), Is.EqualTo(
+                @"?fl=name_s,id,parts:[subquery]&parts.q={!term f=_root_ v=$row.id}&parts.fq=_nest_path_:""/parts""&parts.fl=*&parts.rows=10000&parts.sort=_docid_ asc&q=*:*&indent=false"));
+        }
+
+        [Test]
+        public void Render_WithAChildPropertyAndASolrFieldName_UsesTheNameAsItIs()
+        {
+            var queryBuilder = new QueryBuilder(new FL(new Child("parts", new Sort("price_d"))));
+
+            Assert.That(queryBuilder.Render(new Builder(_translations)), Does.StartWith("?fl=*,id,parts:[subquery]&").And.Contains("&parts.rows=10000&parts.sort=exists(price_d) asc,price_d asc,_docid_ asc&"));
+        }
+
+        [Test]
+        public void Child_WithAPropertyAndAPartItCantUse_ThrowsArgumentException()
+        {
+            Assert.Throws<ArgumentException>(() => new Child("Parts", new ByField("Name", "Bell")));
         }
 
         [Test]

@@ -16,6 +16,8 @@ namespace SolrCore.QueryBuilder
             Names = names ?? throw new ArgumentNullException(nameof(names));
         }
 
+        internal bool IncludesEveryField => Array.IndexOf(Names, "*") >= 0;
+
         /// <inheritdoc />
         public override string Render(Builder dto)
         {

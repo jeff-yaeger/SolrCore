@@ -14,6 +14,8 @@ namespace SolrCore.QueryBuilder
             _query = query;
         }
 
+        internal IQuery Query => _query;
+
         /// <inheritdoc />
         public override string Render(Builder dto)
         {

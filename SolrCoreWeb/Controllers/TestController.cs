@@ -23,23 +23,16 @@ namespace SolrCoreWeb.Controllers
         [HttpGet]
         public async Task<IActionResult> Get()
         {
+            var now = DateTime.UtcNow;
+            var recent = new ByRange(nameof(Item.CreatedDate), now.AddDays(-2), now);
+            var popsicles = (new ByField(nameof(Item.Name), "Popsicles") & new ByField(nameof(Item.Price), 5.0)).Boost(1.3);
+            var bicycles = new ByField(nameof(Item.Name), "Bicycles") & !new ByField(nameof(Item.Type), 3);
+
             var query = new QueryBuilder(
-                new Q(
-                    new ByRange(nameof(Item.CreatedDate),
-                        DateTime.UtcNow.AddDays(-2).ToSolrValue(), DateTime.UtcNow.ToSolrValue()).And(
-                        new ByField(nameof(Item.Name), "Popsicles").And(
-                            new ByField(nameof(Item.Price), 5.0)).Boost(1.3).Or(
-                            new ByField(nameof(Item.Name), "Bicycles").And(
-                                new ByField(nameof(Item.Type), 3).Not()))
-                    )
-                ),
-                new FL(
-                    new Fields("id", nameof(Item.Name), nameof(Item.Price))
-                ),
+                new Q(recent & (popsicles | bicycles)),
+                new FL(new Fields("id", nameof(Item.Name), nameof(Item.Price))),
                 new Sort(nameof(Item.CreatedDate), SortDirection.Desc),
-                new Start(),
-                new Rows(10)
-            );
+                new Rows(10));
 
             var response = await _solrRepository.GetAsync(query);
             return Ok(response);

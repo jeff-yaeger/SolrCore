@@ -13,7 +13,7 @@ namespace SolrCore.Connection
     using Microsoft.Extensions.Logging;
     using Microsoft.Extensions.Logging.Abstractions;
 
-    /// <summary>The <see cref="ISolrConnection"/> that <c>AddSolrCore</c> registers. Requests are logged at Debug.</summary>
+    /// <summary>The <see cref="ISolrConnection"/> that <c>AddSolrCore</c> registers. Requests are logged at Debug and traced under <see cref="SolrCoreTracing.ActivitySourceName"/>.</summary>
     public class SolrConnection : ISolrConnection
     {
         private const int MaximumErrorLength = 1000;
@@ -21,6 +21,8 @@ namespace SolrCore.Connection
         private static readonly Regex HtmlComments = new Regex("<!--.*?-->", RegexOptions.Singleline | RegexOptions.Compiled);
         private static readonly Regex HtmlTags = new Regex("<[^>]*>", RegexOptions.Compiled);
         private static readonly Regex Whitespace = new Regex(@"\s+", RegexOptions.Compiled);
+        private static readonly Regex ParameterName = new Regex(@"^[A-Za-z_][A-Za-z0-9_.]*$", RegexOptions.Compiled);
+        private static readonly Regex FieldNameStart = new Regex(@"^[^:\s""]{1,50}", RegexOptions.Compiled);
 
         private readonly IHttpClientFactory _factory;
         private readonly string _httpClientName;
@@ -29,7 +31,7 @@ namespace SolrCore.Connection
         /// <summary>Creates a connection that sends requests through a named HttpClient.</summary>
         /// <param name="factory">Creates the HttpClient.</param>
         /// <param name="httpClientName">The name of the HttpClient to use.</param>
-        /// <param name="logger">Logs each request at Debug.</param>
+        /// <param name="logger">Logs each request at Debug, and a warning for a QueryBuilder part that isn't a Solr parameter.</param>
         /// <exception cref="ArgumentException"><paramref name="httpClientName"/> is empty.</exception>
         public SolrConnection(IHttpClientFactory factory, string httpClientName, ILogger<SolrConnection>? logger = null)
         {
@@ -49,9 +51,20 @@ namespace SolrCore.Connection
             var requestPath = $"solr/{coreName}/update{commit.ToQueryString()}";
             _logger.LogDebug("Posting to Solr {RequestPath}: {Body}", requestPath, body);
 
-            using var content = new StringContent(body, Encoding.UTF8, "application/json");
-            using var response = await GetClient().PostAsync(requestPath, content, cancellationToken).ConfigureAwait(false);
-            await ThrowIfFailedAsync(response, requestPath, cancellationToken).ConfigureAwait(false);
+            var client = GetClient();
+            using var activity = SolrActivities.Start("update", coreName, client.BaseAddress);
+            try
+            {
+                using var content = new StringContent(body, Encoding.UTF8, "application/json");
+                using var response = await client.PostAsync(requestPath, content, cancellationToken).ConfigureAwait(false);
+                SolrActivities.SetStatusCode(activity, response.StatusCode);
+                await ThrowIfFailedAsync(response, requestPath, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                SolrActivities.SetError(activity, exception);
+                throw;
+            }
         }
 
         /// <inheritdoc />
@@ -67,16 +80,45 @@ namespace SolrCore.Connection
                 _logger.LogDebug("Querying Solr {RequestPath}: {Parameters}", requestPath, readableParameters);
             }
 
-            using var content = new FormUrlEncodedContent(parameters);
-            using var response = await GetClient().PostAsync(requestPath, content, cancellationToken).ConfigureAwait(false);
-            await ThrowIfFailedAsync(response, requestPath, cancellationToken).ConfigureAwait(false);
-            var responseContent = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            if (!LooksLikeJson(responseContent))
-            {
-                throw new SolrException(response.StatusCode, requestPath, $"The response was not JSON: {ReadSolrErrorMessage(responseContent, response.ReasonPhrase)}");
-            }
+            WarnAboutIgnoredParts(parameters);
 
-            return responseContent;
+            var client = GetClient();
+            using var activity = SolrActivities.Start("select", coreName, client.BaseAddress);
+            try
+            {
+                using var content = new FormUrlEncodedContent(parameters);
+                using var response = await client.PostAsync(requestPath, content, cancellationToken).ConfigureAwait(false);
+                SolrActivities.SetStatusCode(activity, response.StatusCode);
+                await ThrowIfFailedAsync(response, requestPath, cancellationToken).ConfigureAwait(false);
+                var responseContent = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                if (!LooksLikeJson(responseContent))
+                {
+                    throw new SolrException(response.StatusCode, requestPath, $"The response was not JSON: {ReadSolrErrorMessage(responseContent, response.ReasonPhrase)}");
+                }
+
+                return responseContent;
+            }
+            catch (Exception exception)
+            {
+                SolrActivities.SetError(activity, exception);
+                throw;
+            }
+        }
+
+        // A query like ByField placed straight in a QueryBuilder, instead of inside Q or FQ, becomes a parameter whose name is the query, and Solr ignores it.
+        // Only the start is logged, which is usually the field name, because the rest can hold user data.
+        private void WarnAboutIgnoredParts(IReadOnlyList<KeyValuePair<string, string>> parameters)
+        {
+            foreach (var parameter in parameters)
+            {
+                if (!ParameterName.IsMatch(parameter.Key))
+                {
+                    var start = FieldNameStart.Match(parameter.Key).Value;
+                    _logger.LogWarning(
+                        "Solr ignores a part of this search that starts with \"{Start}\", because it isn't a Solr parameter. Put queries like ByField, Raw or SameOperatorQuery inside Q or FQ.",
+                        start);
+                }
+            }
         }
 
         private static bool LooksLikeJson(string content)

@@ -208,6 +208,125 @@ namespace SolrCoreTests
                 Assert.That(trek.ToString(), Is.EqualTo("FacetBucket { Value = Trek, Count = 2, Facets = { Count = 2, Facets = [color_s] } }"));
             });
         }
+
+        [Test]
+        public void Deserialize_WhenSolrGivesADateOnlyBackAsMidnight_ReadsTheDate()
+        {
+            var result = _serializer.Deserialize<DateSample>("{\"day\":\"2026-06-15T00:00:00Z\",\"days\":[\"2026-06-15\",\"2025-01-31T00:00:00Z\"]}");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result?.Day, Is.EqualTo(new DateOnly(2026, 6, 15)));
+                Assert.That(result?.Days, Is.EqualTo(new[] { new DateOnly(2026, 6, 15), new DateOnly(2025, 1, 31) }));
+            });
+        }
+
+        [Test]
+        public void Serialize_WhenValueIsADateOnly_WritesTheDate()
+        {
+            var result = _serializer.Serialize(new DateSample { Day = new DateOnly(2026, 6, 15) });
+
+            Assert.That(result, Is.EqualTo("{\"day\":\"2026-06-15\"}"));
+        }
+
+        [Test]
+        public void SerializeAndDeserialize_WhenNumberIsNaNOrInfinity_UseTheStringsSolrUses()
+        {
+            var written = _serializer.Serialize(new NumberSample { Value = double.NaN, Values = new[] { double.PositiveInfinity, double.NegativeInfinity, 1.5 } });
+            var read = _serializer.Deserialize<NumberSample>("{\"value\":\"NaN\",\"values\":[\"Infinity\",\"-Infinity\",1.5]}");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(written, Is.EqualTo("{\"value\":\"NaN\",\"values\":[\"Infinity\",\"-Infinity\",1.5]}"));
+                Assert.That(read?.Value, Is.NaN);
+                Assert.That(read?.Values, Is.EqualTo(new[] { double.PositiveInfinity, double.NegativeInfinity, 1.5 }));
+            });
+        }
+
+        [Test]
+        public void Deserialize_WhenSolrSendsOneChildAsAnObject_ReadsAListWithOneItem()
+        {
+            var result = _serializer.Deserialize<ParentSample>("{\"list\":{\"id\":\"a\"},\"array\":{\"id\":\"b\"},\"readOnly\":{\"id\":\"c\"}}");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result?.List?.Select(child => child.Id), Is.EqualTo(new[] { "a" }));
+                Assert.That(result?.Array?.Select(child => child.Id), Is.EqualTo(new[] { "b" }));
+                Assert.That(result?.ReadOnly?.Select(child => child.Id), Is.EqualTo(new[] { "c" }));
+            });
+        }
+
+        [Test]
+        public void SerializeAndDeserialize_WhenChildrenAreAList_KeepTheList()
+        {
+            var json = "{\"list\":[{\"id\":\"a\"},{\"id\":\"b\"}],\"array\":[],\"names\":[\"x\"]}";
+
+            var result = _serializer.Deserialize<ParentSample>(json);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result?.List?.Select(child => child.Id), Is.EqualTo(new[] { "a", "b" }));
+                Assert.That(result?.Array, Is.Empty);
+                Assert.That(result?.ReadOnly, Is.Null);
+                Assert.That(_serializer.Serialize(result), Is.EqualTo(json));
+            });
+        }
+
+        [Test]
+        public void Deserialize_WhenChildrenComeFromASubquery_ReadsTheDocuments()
+        {
+            var json = "{\"list\":{\"numFound\":3,\"start\":1,\"numFoundExact\":true,\"docs\":[{\"id\":\"b\"},{\"id\":\"c\"}]},"
+                + "\"array\":{\"numFound\":1,\"start\":0,\"docs\":[{\"id\":\"d\"}]},"
+                + "\"readOnly\":{\"numFound\":0,\"start\":0,\"docs\":[]}}";
+
+            var result = _serializer.Deserialize<ParentSample>(json);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result?.List?.Select(child => child.Id), Is.EqualTo(new[] { "b", "c" }));
+                Assert.That(result?.Array?.Select(child => child.Id), Is.EqualTo(new[] { "d" }));
+                Assert.That(result?.ReadOnly, Is.Null);
+            });
+        }
+
+        public class ParentSample
+        {
+            [SolrFieldName("list")]
+            public List<ChildSample>? List { get; set; }
+
+            [SolrFieldName("array")]
+            public ChildSample[]? Array { get; set; }
+
+            [SolrFieldName("readOnly")]
+            public IReadOnlyList<ChildSample>? ReadOnly { get; set; }
+
+            [SolrFieldName("names")]
+            public List<string>? Names { get; set; }
+        }
+
+        public class ChildSample
+        {
+            [SolrFieldName("id")]
+            public string? Id { get; set; }
+        }
+
+        public class DateSample
+        {
+            [SolrFieldName("day")]
+            public DateOnly? Day { get; set; }
+
+            [SolrFieldName("days")]
+            public DateOnly[]? Days { get; set; }
+        }
+
+        public class NumberSample
+        {
+            [SolrFieldName("value")]
+            public double Value { get; set; }
+
+            [SolrFieldName("values")]
+            public double[]? Values { get; set; }
+        }
     }
 
     public class Item

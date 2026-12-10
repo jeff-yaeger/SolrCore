@@ -9,7 +9,7 @@
     </PropertyGroup>
 
     <PropertyGroup>
-        <Version>11.2.0</Version>
+        <Version>11.3.0</Version>
         <Authors>Ebasoft</Authors>
         <Company>Ebasoft</Company>
         <Product>SolrCore</Product>

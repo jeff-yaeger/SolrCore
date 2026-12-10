@@ -15,6 +15,24 @@ Tested against Solr 9.11 and 10.1, standalone and SolrCloud.
 
 Changes:
 
+v11.3.0 -
+
+- Added More Like This: `_items.SearchSimilar(item.Id, item => item.Description).Take(5).ToListAsync()` finds the documents that share the most words with one document. QueryBuilder has the MoreLikeThis query.
+- Added tracing. Each request to Solr is a span under the "SolrCore" ActivitySource, `SolrCoreTracing.ActivitySourceName`, with OpenTelemetry's database tags. Queries and documents aren't recorded.
+- Added IncludeChildren to LINQ: `.IncludeChildren(item => item.Parts, part => part.Price < 20, limit: 5)` returns nested documents with each result, which LINQ couldn't do before. To sort or page the children, write it the way EF Core's Include works: `.IncludeChildren(item => item.Parts.OrderBy(part => part.Price).Take(5))`.
+- Added sorting and paging of children to QueryBuilder: `new Child(nameof(Item.Parts), new Sort<Part>(nameof(Part.Price)), new Limit(5))` inside FL returns each item's parts the way IncludeChildren does. A Child without a property name works as before.
+- Added `Solr.Boost` for LINQ: `.Search(item => Solr.Boost(item.Name == "Bike", 2) || item.Name == "Scooter")`.
+- Changed Any in a LINQ Search to count toward the score, by its best matching child. It used to add nothing, so the order of results can change for searches that use Any. Where is unaffected.
+- Fixed grouping on SolrCloud returning groups with missing documents and too low a NumFound, when a group's documents were on more than one shard. SolrCore now sends facet=true with every grouped search, which makes Solr ask every shard for each group's documents. The group count can still be too high on SolrCloud, as the README explains.
+- Fixed Boost in QueryBuilder writing the number in the current culture, like `^1,3` on a German machine, and rounding it to one decimal place.
+- SolrCore now logs a warning when a QueryBuilder part isn't a Solr parameter, like a ByField outside Q or FQ. Solr ignores those parts.
+- Fixed searching for the values AND, OR or NOT, which Solr rejected with a 400 because it read them as operators. ByField and LINQ now escape them.
+- Fixed DateOnly properties throwing when read back from a Solr date field, and searches on DateOnly and TimeOnly finding nothing. A DateOnly is searched as midnight UTC.
+- Fixed saving NaN and infinity, which threw before anything was sent. They're now saved and read as the strings Solr uses, like "NaN".
+- Fixed LINQ searches on enums saved by name finding nothing. A `[JsonConverter]` like JsonStringEnumConverter on the property or the enum type saves the name, but LINQ always searched for the number. LINQ now writes the value with that converter. Comparing such an enum with `<` or `>` now throws a NotSupportedException instead of sending a search that compares names as text.
+- Documented that ByField writes an enum by its name, so for enums saved as numbers, pass the number.
+- Fixed reading a document with exactly one nested document, which threw a JsonException. Solr sends a single child as an object instead of a list. This affected QueryBuilder's Child as well as IncludeChildren.
+
 v11.2.0 -
 
 - Fixed DeleteAsync with a query leaving nested documents behind. Deleting parents by query now deletes their nested documents too, the way deleting by id always has. Types without nested document properties send the same query as before.

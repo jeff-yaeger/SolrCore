@@ -1,6 +1,7 @@
 namespace SolrCore.QueryBuilder
 {
     using System.Collections.Generic;
+    using System.Linq;
     using SolrCore.Query;
 
     /// <summary>The fields to return, Solr's <c>fl</c> parameter. Without <see cref="Fields"/> it returns every stored field. Add <see cref="Child"/> to return nested documents.</summary>
@@ -26,6 +27,8 @@ namespace SolrCore.QueryBuilder
             }
         }
 
+        private bool ListsFields => _fields != null && !_fields.IncludesEveryField;
+
         /// <inheritdoc />
         public override string Render(Builder dto)
         {
@@ -50,13 +53,27 @@ namespace SolrCore.QueryBuilder
                 dto.Sb.Append(',');
                 for (var i = 0; i < _queries.Count; i++)
                 {
-                    _queries[i].Build(dto);
+                    if (_queries[i] is Child child)
+                    {
+                        child.Build(dto, ListsFields);
+                    }
+                    else
+                    {
+                        _queries[i].Build(dto);
+                    }
+
                     if (i != _queries.Count - 1)
                     {
                         dto.Sb.Append(',');
                     }
                 }
             }
+        }
+
+        // A Child for one property sends its filter and sort as parameters of their own, next to fl.
+        internal IEnumerable<Query> GetChildParameters(Builder dto)
+        {
+            return _queries.OfType<Child>().SelectMany(child => child.GetParameters(dto, ListsFields));
         }
     }
 }

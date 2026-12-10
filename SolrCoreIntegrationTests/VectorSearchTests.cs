@@ -97,7 +97,7 @@ namespace SolrCoreIntegrationTests
         }
 
         // Solr's default schema has no vector field type, so the tests add one the way an app's schema would.
-        private static async Task AddVectorFieldIfMissingAsync()
+        internal static async Task AddVectorFieldIfMissingAsync()
         {
             using var client = new HttpClient { BaseAddress = SolrServer.Address };
             var schemaPath = $"solr/{SolrServer.CoreName}/schema";

@@ -111,6 +111,7 @@ Filtering or searching:
 
 - **Where** filters. Solr caches filters, and they don't change the relevance score. Each Where is sent as its own filter (fq).
 - **Search** is the main query (q), and it decides the score. Use it when the order of results should depend on how well they match.
+- **Solr.Boost** inside a Search makes one part count more: `.Search(item => Solr.Boost(item.Name == "Bike", 2) || item.Name == "Scooter")` puts bikes first. A boost between 0 and 1 makes a part count less. In a Where it changes nothing, because filters don't affect the score.
 
 Running the query:
 
@@ -125,9 +126,10 @@ Running the query:
 Other things to know:
 
 - `==` on a text field matches words, not the exact value. Solr splits text fields like `_t` and `_txt` into words, so `item.Name == "Red Bike"` finds documents containing both words. On string fields like `_s`, `==` is an exact match.
-- Enums are compared as numbers, the way SolrCore saves them.
+- Enums are searched the way they were saved: as numbers, or by name when the property or the enum type has a `[JsonConverter]` like JsonStringEnumConverter. An enum saved by name works with `==`, `!=` and Contains, but `<` and `>` throw a NotSupportedException, because Solr would compare the names as text.
 - A query object can be reused. Where, OrderBy and the rest return a new query and leave the original alone.
 - OrderBy puts missing values where C# puts null: first with OrderBy, last with OrderByDescending. On its own, Solr sorts a missing number as 0 and a missing string last. To do this, SolrCore sorts on `exists(field)` first for properties that can be null, like `double?` and `string`. Properties that can't be null, like `int` and `DateTime`, sort on the value alone.
+- Strings sort by character code, like `StringComparer.Ordinal`, so "Zebra" comes before "apple". C#'s own OrderBy on strings uses the current culture and would put "apple" first.
 - Patterns Solr can't run, like `item.Name.Contains("ik")`, `item.Tags.Count > 1` or comparing two fields, throw a NotSupportedException when you call Where, before anything is sent.
 - To include soft-deleted documents, add `.IgnoreDefaultQueries()`.
 - Contains handles long lists. In testing against Solr 9, 100,000 values worked on both standalone Solr and SolrCloud.
@@ -147,7 +149,19 @@ var query = new QueryBuilder(
 ```
 
 - Q is the main query, FQ is a filter, FL picks the fields to return, and Sort, Start and Rows handle ordering and paging.
-- Combine queries with And, Or, Not and Boost, or with the &, | and ! operators.
+- Combine queries with And, Or, Not and Boost, or with the &, | and ! operators. `&` comes before `|` in C#, the same as AND before OR in Solr.
+- ByField writes an enum by its name, like `Large`. That matches a property saved with JsonStringEnumConverter. SolrCore saves other enums as numbers, so pass the number for those: `new ByField(nameof(Item.Size), (int)Size.Large)`.
+- Only Q, FQ, FL, Sort, Start, Rows and the other parameter parts go straight into QueryBuilder. A query like ByField or SameOperatorQuery placed there on its own becomes a parameter Solr ignores, and SolrCore logs a warning. Put it inside Q or FQ.
+
+Long queries read best as named pieces joined with the operators:
+
+```csharp
+var recent = new ByRange(nameof(Item.Created), DateTime.UtcNow.AddDays(-2), DateTime.UtcNow);
+var popsicles = (new ByField(nameof(Item.Name), "Popsicles") & new ByField(nameof(Item.Price), 5.0)).Boost(1.3);
+var bicycles = new ByField(nameof(Item.Name), "Bicycles") & !new ByField(nameof(Item.Type), 3);
+
+var query = new QueryBuilder(new Q(recent & (popsicles | bicycles)), new Rows(10));
+```
 - ByRange takes numbers, dates or Solr date math like "NOW-2DAYS". A null bound is open, so `new ByRange(nameof(Item.Price), null, 100)` means 100 or less.
 - For wildcards or your own Solr syntax, use Raw. Raw is sent exactly as written and is not escaped, so never put user input in it.
 
@@ -192,6 +206,7 @@ var onSaleCount = response.Facets.GetCount("onSale");
 - **FacetByQuery** counts the results that match a lambda. Read it back by the name you gave it.
 - Each bucket has a Value and a Count. Values come back as text, the way Solr sends them: "Trek", "100.0" or "2026-01-01T00:00:00Z".
 - Facets count every match, not just the page that came back. Use `.Take(0)` when you only need the counts.
+- When nothing matches, Solr sends no buckets, so GetBuckets returns an empty list, even for FacetByRange.
 - FacetBy and FacetByRange are named after the property, so `response.Facets.GetBuckets(nameof(Item.Brand))` reads the same facet as `response.GetBuckets(item => item.Brand)`.
 - Each facet needs its own name. To put FacetBy and FacetByRange on one field, name one yourself with `.Facet(new TermsFacet("brandCounts", nameof(Item.Brand)))`.
 - With QueryBuilder, add `new JsonFacet(new TermsFacet("brands", nameof(Item.Brand)))` and read `response.Facets.GetBuckets("brands")`.
@@ -241,7 +256,7 @@ var averagePerBrand = response.GetBuckets(item => item.Brand).Select(brand => br
 
 - The statistics are Minimum, Maximum, Average, Sum and DistinctCount.
 - A stat is named after what it works out, like AveragePrice. Pass a name for a different one, which you need for two of the same stat on one field.
-- GetStat returns null when no matching document has a value, the same as C#. For dates, use `response.Facets.GetStatText(name)`, which returns the date as Solr writes it.
+- GetStat works like C# when no matching document has a value: Minimum, Maximum and Average return null, and Sum and DistinctCount return 0. When nothing matches at all, every stat returns null. For dates, use `response.Facets.GetStatText(name)`, which returns the date as Solr writes it.
 - On SolrCloud, DistinctCount is exact for small numbers of values but becomes an estimate when a shard has many, the way Solr's unique() works.
 - With QueryBuilder, add `new StatFacet("lowestPrice", FacetStatistic.Minimum, nameof(Item.Price))` to a JsonFacet or to SubFacets.
 
@@ -288,10 +303,9 @@ foreach (var brand in brands)
 - Value is text, the way Solr sends it: "Trek" or "20.0". Documents without the field share one group whose Value is null.
 - CountAsync returns the number of groups.
 - Group by a field with one value per document. Grouping by a field like `_ss` throws a SolrException, because Solr can't group by fields with more than one value.
-- **On SolrCloud, groups are only complete when every document with the same value is on the same shard.** Otherwise:
-  - The group count can be too high, because each shard counts its own groups and a value on two shards is counted twice. In testing, 20 documents with 2 prices on 2 shards reported 4 groups.
-  - A group can be missing documents, and its NumFound can be too low. Solr only asks a shard for a group's documents if that shard ranked the group in its own top groups. In testing, a price with one document on each shard came back with one document and a NumFound of 1.
+- **On SolrCloud, the group count can be too high** unless every document with the same value is on the same shard. Each shard counts its own groups, so a value on two shards is counted twice. In testing, 20 documents with 2 prices on 2 shards reported 4 groups.
   - To keep each value on one shard, start the id with the value and a `!`, like `Trek!` followed by a Guid. SolrCloud's default router puts ids with the same prefix on the same shard.
+  - The groups themselves are complete on SolrCloud. Each group has the right documents and NumFound, wherever its documents are.
 - With QueryBuilder, add `new Group(nameof(Item.Brand), limit: 3)` and read `response.GetGroups(nameof(Item.Brand))`.
 
 ### Vector search
@@ -321,10 +335,31 @@ var similar = await _items
 ```
 
 - Results come back closest first.
+- Solr's vector index is approximate, so now and then it misses a close document and returns the next one instead. In testing with 54 vectors, 1 of 60 searches on standalone Solr 9 missed one of its top 4.
 - Where filters are applied before the nearest documents are picked, so you still get up to topK results that pass the filters.
 - A vector with the wrong number of values throws a SolrException with Solr's message about the dimension.
 - **On SolrCloud, each shard returns its own topK**, so you can get up to topK × shards results. In testing, topK 1 on 2 shards returned 2. Add `.Take(topK)` to get exactly topK.
 - With QueryBuilder, use `new Knn(nameof(Item.Embedding), queryEmbedding, topK: 10)` as the main query.
+
+### More like this
+
+SearchSimilar finds the documents that share the most words with one document, for "similar products" on a product page. It works on the text you already store, so you don't need embeddings or a schema change.
+
+```csharp
+var similar = await _items
+    .Where(item => item.Active)
+    .SearchSimilar(id, item => item.Name, item => item.Description)
+    .Take(5)
+    .ToListAsync();
+```
+
+- The best matches come first, and the document you passed isn't in the results.
+- **On SolrCloud, the order is less reliable.** Each shard scores its documents with its own word counts, so a good match on one shard can rank below a weaker one on another. In testing, the closest match came first in only about half of the runs. Which documents come back doesn't change.
+- Where filters and soft deletes still apply.
+- Pass one or more text properties to compare.
+- An id that no document has throws a SolrException.
+- SearchSimilar uses every word, even one that appears once. Solr's own defaults skip words that appear less than twice in the document or in fewer than 5 documents, which usually finds nothing in short text. To change them, use the MoreLikeThis query: `.Search(new MoreLikeThis(id, new[] { nameof(Item.Description) }, minimumTermFrequency: 2, minimumDocumentFrequency: 5))`.
+- With QueryBuilder, use the same MoreLikeThis query as the main query.
 
 ### Highlighting
 
@@ -408,7 +443,7 @@ await foreach (var item in _items.Where(item => item.Active).OrderBy(item => ite
 
 ### Empty and missing values
 
-- An empty string searches for an empty value. Solr's default schema drops blank values when it saves a document, so with that schema an empty string matches nothing.
+- An empty string searches for an empty value. Solr's default schema drops blank values when it saves a document, so with that schema an empty string usually matches nothing. Atomic updates are the exception: a Set or Add with an empty string keeps it, and a search for an empty string then finds it.
 - A null value throws an ArgumentNullException before anything is sent to Solr. To find documents where a field is missing, use `new Raw("-name_s:*")`.
 
 ### Dates
@@ -417,6 +452,14 @@ await foreach (var item in _items.Where(item => item.Active).OrderBy(item => ite
 - A DateTime with Kind Local is converted to UTC first.
 - A DateTime with Kind Unspecified is treated as if it were already UTC, so 12:00 is stored as 12:00 UTC. If yours are in local time, set the Kind, or convert them before you save.
 - Dates read back from Solr always have Kind Utc.
+- Solr keeps dates to the millisecond, so anything smaller is lost.
+- Store a DateOnly in a date field, like `*_dt`. It's saved and searched as midnight UTC.
+
+### Numbers
+
+- Solr has no decimal type. A decimal in a double field comes back with about 16 significant digits.
+- Solr's long fields hold up to long.MaxValue. A larger ulong is changed to long.MaxValue without an error.
+- NaN and infinity can be saved and read back. A range like `item.Price > 0` doesn't match NaN, and matches infinity. Solr sorts NaN after infinity, where C# sorts it first.
 
 ### Fields with more than one value
 
@@ -448,6 +491,8 @@ await _items.UpdateAsync(new ItemUpdate { Id = id, Price = new Set(99.0) });
 ```
 
 The updates are Set, Add, AddDistinct, Remove and Increment.
+
+Solr 8, 9 and 10 can fail with a 500 error when an Increment or Remove changes a field that an earlier update emptied, with a Set to null or a Remove of its last value, and nothing was committed in between. This is a bug in Solr. To avoid it, send the update that empties the field with `SolrCommit.Soft`.
 
 ## Deleting and soft deletes
 
@@ -547,6 +592,7 @@ var allPartsCheap = await _items.Where(item => item.Parts.All(part => part.Price
 ```
 
 - Any and All work next to other conditions, inside `||` and behind `!`.
+- In a Search, Any scores the item by its best matching part, so `Solr.Boost` works around it too.
 - `item.Parts != null` means the item has at least one part, and `item.Parts == null` means it has none. Solr doesn't keep empty lists, so an item saved with an empty list has no parts.
 - All is true for items without parts, the same as in C#.
 - One level only. Any inside Any, or a part condition that reads the item, like `part.Price > item.Price`, throws a NotSupportedException.
@@ -562,6 +608,57 @@ var parentsWithExpensiveParts = new QueryBuilder(
 
 var response = await _items.GetAsync(parentsWithExpensiveParts);
 ```
+
+**Getting the children back.** Solr leaves nested documents out of results unless you ask for them. With LINQ, use IncludeChildren:
+
+```csharp
+var items = await _items
+    .Where(item => item.Active)
+    .IncludeChildren(item => item.Parts, part => part.Price < 20, limit: 5)
+    .ToListAsync();
+```
+
+- Leave out the filter to get every part, and the limit to get them all.
+- Parts come back in the order they were saved, unless you sort them.
+- Call it once for each nested property you want. It works with ToScoredListAsync, AsAsyncEnumerable, GroupBy, and a Select that reads the parts.
+- An item with no matching parts has Parts set to null.
+- One level only: the parts' own nested documents aren't returned.
+
+**Sorting the children.** Write Where, OrderBy, OrderByDescending, ThenBy, ThenByDescending, Skip and Take on the property, the way EF Core's Include works:
+
+```csharp
+var items = await _items
+    .Where(item => item.Active)
+    .IncludeChildren(item => item.Parts.Where(part => part.Price < 20).OrderByDescending(part => part.Price).Take(5))
+    .ToListAsync();
+```
+
+- Missing values sort the way C# sorts null, and parts that tie stay in the order they were saved, like LINQ's OrderBy.
+- Put Where and the sort first, then Skip, then Take. Anything else throws NotSupportedException, because Solr can't run it in that order.
+- A sort or Skip returns at most 10,000 parts for each item unless Take asks for more. Solr's [child] transformer can't sort, so SolrCore uses [subquery], which runs a small search for each item. On SolrCloud, Solr reserves memory for every part a subquery could return, and asking for millions crashes it, so keep Take to what you need.
+- Without a sort or Skip, SolrCore still uses [child], so there's no ceiling: Where and Take work like the filter and limit.
+- If Parts is nullable, write `item.Parts!.OrderBy(...)` to quiet the compiler. SolrCore never runs the lambda, so the `!` is safe.
+- Sorted parts need the default serializer, which reads Solr's subquery results. A serializer of your own has to read `{ "numFound": 3, "docs": [...] }` into the list.
+
+With QueryBuilder, give Child the property name and put it in FL. ChildFilter, Sort, Start and Limit inside it work like LINQ's Where, OrderBy, Skip and Take:
+
+```csharp
+var withCheapestParts = new QueryBuilder(
+    new Q(new ByField(nameof(Item.Active), true)),
+    new FL(
+        new Fields(nameof(Item.Name), nameof(Item.Price)),
+        new Child(
+            nameof(Item.Parts),
+            new ChildFilter(new ByRange<Part>(nameof(Part.Price), null, 20)),
+            new Sort<Part>(nameof(Part.Price)),
+            new Limit(5))));
+```
+
+- Use Sort<Part>, so the part's property names turn into its Solr field names. Several Sorts sort the way OrderBy and ThenBy do.
+- It returns the same parts in the same order as IncludeChildren, including where missing values go and the 10,000 ceiling.
+- A parent field list, like the Fields above, also makes SolrCore use [subquery], even without a sort. Solr's [child] transformer drops the children unless the parent's field list names the property, and then gives them only the parent's fields.
+- With [subquery], SolrCore adds id to the parent's fields, because Solr finds the parts by the parent's id.
+- A Child without a property name works as before: it returns every nested property, and Solr ignores a Sort inside it.
 
 **Finding the children of a parent.** ChildOf returns the parts of the item you pick with parents. Filter the parts themselves with FQ.
 
@@ -653,6 +750,17 @@ var parts = await _items.GetAsync<Part>(cheapPartsOfOneItem, ignoreDefaultQuerie
   - It pings every core registered on that server, using the same HttpClient, so the login and retry settings apply.
   - Without cores it checks that the server answers.
   - It's named "solr", or "solr-{server name}" for a named server. Pass a name, a failure status like HealthStatus.Degraded, tags or a timeout to change that.
+- **Tracing.** SolrCore records a span for each request to Solr. Add its source to OpenTelemetry, from the OpenTelemetry.Extensions.Hosting package:
+
+  ```csharp
+  builder.Services.AddOpenTelemetry()
+      .WithTracing(tracing => tracing.AddSource(SolrCoreTracing.ActivitySourceName));
+  ```
+
+  - Spans are named like `select items` or `update items`, with the core, the operation, the server and Solr's status code as tags.
+  - A failed request marks the span as an error.
+  - The query and the documents aren't recorded, because they can hold user data. A Solr error records only its status code, because Solr's message can repeat the query.
+  - The HttpClient's own spans show up under SolrCore's when you add HttpClient tracing too.
 - **Your own serializer or write hook.** Use `.UseSerializer<T>()` and `.UseWriteInterceptor<T>()`.
 - **Created and updated values.** The Ebasoft.SolrCore.EntityDefaults add-on runs an EbaSoft.EntityDefaults entity setter before every write: `.AddEntityDefaults<EntitySetter>()`.
 - **Overwrite protection.** If you want SolrCore to give new documents an id that isn't already in Solr, implement ISolrId and set UseOverwriteProtection = true on the repository. It costs an extra query for every 500 documents you add, so it's off by default.
@@ -667,11 +775,13 @@ Supported now:
 - Highlighting
 - Grouping
 - Vector search
+- More like this
 - Going through every result with cursor paging
 - Nested documents and ParentWhich queries
 - Several cores and several Solr servers in one app
 - Solr 9 and Solr 10, standalone or SolrCloud
 - Basic authentication
+- Health checks and OpenTelemetry tracing
 
 ## How SolrCore was built
 

@@ -27,6 +27,7 @@ namespace SolrCore.Linq
         private const string IdField = "id";
         private const string ScoreField = "score";
 
+        private readonly ChildDocuments[] _children;
         private readonly Facet[] _facets;
         private readonly FQ[] _filters;
         private readonly HighlightField[] _highlights;
@@ -38,11 +39,11 @@ namespace SolrCore.Linq
         private readonly int? _start;
 
         internal SolrQuery(ISolrRepository<TKey, TEntity> repository)
-            : this(repository, Array.Empty<FQ>(), Array.Empty<Query>(), Array.Empty<SortField>(), Array.Empty<Facet>(), Array.Empty<HighlightField>(), start: null, rows: null, ignoreDefaultQueries: false)
+            : this(repository, Array.Empty<FQ>(), Array.Empty<Query>(), Array.Empty<SortField>(), Array.Empty<Facet>(), Array.Empty<HighlightField>(), Array.Empty<ChildDocuments>(), start: null, rows: null, ignoreDefaultQueries: false)
         {
         }
 
-        private SolrQuery(ISolrRepository<TKey, TEntity> repository, FQ[] filters, Query[] searches, SortField[] sortFields, Facet[] facets, HighlightField[] highlights, int? start, int? rows, bool ignoreDefaultQueries)
+        private SolrQuery(ISolrRepository<TKey, TEntity> repository, FQ[] filters, Query[] searches, SortField[] sortFields, Facet[] facets, HighlightField[] highlights, ChildDocuments[] children, int? start, int? rows, bool ignoreDefaultQueries)
         {
             ArgumentNullException.ThrowIfNull(repository);
             _repository = repository;
@@ -51,6 +52,7 @@ namespace SolrCore.Linq
             _sortFields = sortFields;
             _facets = facets;
             _highlights = highlights;
+            _children = children;
             _start = start;
             _rows = rows;
             _ignoreDefaultQueries = ignoreDefaultQueries;
@@ -111,6 +113,52 @@ namespace SolrCore.Linq
             return Search(new Knn(FieldPath.GetFieldName(field), vector, topK));
         }
 
+        /// <summary>
+        /// Finds the documents most like one document, by the words they share in text properties. The document itself isn't returned,
+        /// and the best matches come first. For more settings, pass a <see cref="MoreLikeThis"/> query to Search.
+        /// </summary>
+        /// <param name="id">The id of the document to compare with. Solr returns an error, thrown as <see cref="SolrException"/>, when no document has it.</param>
+        /// <param name="fields">The text properties to compare, like <c>item =&gt; item.Description</c>.</param>
+        /// <returns>A new query. This one isn't changed.</returns>
+        /// <exception cref="ArgumentException">There are no properties.</exception>
+        public SolrQuery<TKey, TEntity> SearchSimilar(TKey id, params Expression<Func<TEntity, object?>>[] fields)
+        {
+            ArgumentNullException.ThrowIfNull(fields);
+            return Search(new MoreLikeThis(id, fields.Select(field => FieldPath.GetFieldName(field))));
+        }
+
+        /// <summary>
+        /// Returns a nested document property with each result, like <c>item =&gt; item.Parts</c>. Without it, Solr leaves nested documents out.
+        /// The children come back in the order they were saved. To sort or page them, write Where, OrderBy, OrderByDescending, ThenBy, ThenByDescending, Skip and Take
+        /// on the property, the way EF Core's Include works: <c>item =&gt; item.Parts.OrderBy(part =&gt; part.Price).Take(5)</c>.
+        /// A sort or Skip returns at most 10,000 children for each result unless Take or <paramref name="limit"/> asks for more.
+        /// Calling it again for the same property replaces the earlier call.
+        /// </summary>
+        /// <typeparam name="TChild">The nested document class.</typeparam>
+        /// <param name="children">The property that holds the nested documents, with any Where, sort, Skip and Take.</param>
+        /// <param name="filter">Which children to return, like <c>part =&gt; part.Price &lt; 20</c>. Leave it out to return them all.</param>
+        /// <param name="limit">The most children to return for each result. Leave it out to return them all.</param>
+        /// <returns>A new query. This one isn't changed.</returns>
+        /// <exception cref="ArgumentException">The property holds values like strings or numbers, not nested documents.</exception>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="limit"/> or Take isn't positive, or Skip is negative.</exception>
+        /// <exception cref="NotSupportedException">Part of the filter or sort can't be turned into a Solr query, or Skip or Take comes before Where or a sort.</exception>
+        public SolrQuery<TKey, TEntity> IncludeChildren<TChild>(Expression<Func<TEntity, IEnumerable<TChild>?>> children, Expression<Func<TChild, bool>>? filter = null, int? limit = null)
+        {
+            ArgumentNullException.ThrowIfNull(children);
+            if (limit.HasValue)
+            {
+                ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit.Value, nameof(limit));
+            }
+
+            if (FieldPath.IsSingleValue(typeof(TChild)))
+            {
+                throw new ArgumentException($"{children} holds values, not nested documents. Solr returns those with the document already.", nameof(children));
+            }
+
+            var included = ChildDocuments.Create(children, filter, limit);
+            return Copy(children: [.. _children.Where(existing => existing.FieldName != included.FieldName), included]);
+        }
+
         /// <summary>Sorts by a property, lowest first, replacing any earlier sort. Documents without a value come first, the way C# sorts null.</summary>
         /// <typeparam name="TValue">The type of the property.</typeparam>
         /// <param name="field">The property, like <c>item =&gt; item.Price</c>.</param>
@@ -118,7 +166,7 @@ namespace SolrCore.Linq
         public SolrQuery<TKey, TEntity> OrderBy<TValue>(Expression<Func<TEntity, TValue>> field)
         {
             ArgumentNullException.ThrowIfNull(field);
-            return Copy(sortFields: [CreateSortField(field, SortDirection.Asc)]);
+            return Copy(sortFields: [SortField.Create(field, SortDirection.Asc)]);
         }
 
         /// <summary>Sorts by a property, highest first, replacing any earlier sort. Documents without a value come last, the way C# sorts null.</summary>
@@ -128,7 +176,7 @@ namespace SolrCore.Linq
         public SolrQuery<TKey, TEntity> OrderByDescending<TValue>(Expression<Func<TEntity, TValue>> field)
         {
             ArgumentNullException.ThrowIfNull(field);
-            return Copy(sortFields: [CreateSortField(field, SortDirection.Desc)]);
+            return Copy(sortFields: [SortField.Create(field, SortDirection.Desc)]);
         }
 
         /// <summary>Sorts documents that tie on the earlier sorts by another property, lowest first.</summary>
@@ -138,7 +186,7 @@ namespace SolrCore.Linq
         public SolrQuery<TKey, TEntity> ThenBy<TValue>(Expression<Func<TEntity, TValue>> field)
         {
             ArgumentNullException.ThrowIfNull(field);
-            return Copy(sortFields: [.. _sortFields, CreateSortField(field, SortDirection.Asc)]);
+            return Copy(sortFields: [.. _sortFields, SortField.Create(field, SortDirection.Asc)]);
         }
 
         /// <summary>Sorts documents that tie on the earlier sorts by another property, highest first.</summary>
@@ -148,7 +196,7 @@ namespace SolrCore.Linq
         public SolrQuery<TKey, TEntity> ThenByDescending<TValue>(Expression<Func<TEntity, TValue>> field)
         {
             ArgumentNullException.ThrowIfNull(field);
-            return Copy(sortFields: [.. _sortFields, CreateSortField(field, SortDirection.Desc)]);
+            return Copy(sortFields: [.. _sortFields, SortField.Create(field, SortDirection.Desc)]);
         }
 
         /// <summary>Skips the first matches.</summary>
@@ -267,8 +315,8 @@ namespace SolrCore.Linq
         }
 
         /// <summary>
-        /// Groups the matches by a property's value. Skip and Take then count groups. On SolrCloud, a group can be missing documents
-        /// and the group count can be too high, unless every document with the same value is on the same shard.
+        /// Groups the matches by a property's value. Skip and Take then count groups. On SolrCloud, the group count can be too high,
+        /// unless every document with the same value is on the same shard.
         /// </summary>
         /// <typeparam name="TValue">The type of the property.</typeparam>
         /// <param name="field">The property, like <c>item =&gt; item.Price</c>.</param>
@@ -340,6 +388,7 @@ namespace SolrCore.Linq
             }
 
             parameters.AddRange(extraParameters);
+            parameters.AddRange(GetChildParameters(extraParameters));
             return new QueryBuilder(parameters.ToArray());
         }
 
@@ -421,7 +470,7 @@ namespace SolrCore.Linq
         /// <exception cref="SolrException">Solr rejected the search.</exception>
         public async Task<List<ScoredDocument<TEntity>>> ToScoredListAsync(CancellationToken cancellationToken = default)
         {
-            var query = ToQueryBuilder(new FL(new Fields(AllFields, ScoreField)));
+            var query = ToQueryBuilder(CreateFieldList(AllFields, ScoreField));
             var response = await _repository.GetAsync<ScoredDocument<TEntity>>(query, _ignoreDefaultQueries, cancellationToken).ConfigureAwait(false);
             return response.Response.Docs;
         }
@@ -455,6 +504,7 @@ namespace SolrCore.Linq
                 parameters.Add(new Rows(rows));
                 parameters.Add(new CursorMark(cursorMark));
                 parameters.AddRange(extraParameters);
+                parameters.AddRange(GetChildParameters(extraParameters));
 
                 var response = await _repository.GetAsync(new QueryBuilder(parameters.ToArray()), _ignoreDefaultQueries, cancellationToken).ConfigureAwait(false);
                 foreach (var document in response.Response.Docs)
@@ -471,12 +521,6 @@ namespace SolrCore.Linq
 
                 cursorMark = nextCursorMark;
             }
-        }
-
-        private static SortField CreateSortField(LambdaExpression field, SortDirection direction)
-        {
-            var fieldName = FieldPath.GetFieldName(field);
-            return new SortField(fieldName, direction, CanBeMissing: fieldName != IdField && FieldPath.CanBeNull(field));
         }
 
         // A cursor resumes after the sort values of the last document, so the sort has to end on the unique id or documents with equal values would be skipped or repeated.
@@ -507,7 +551,30 @@ namespace SolrCore.Linq
             return parameters;
         }
 
-        private SolrQuery<TKey, TEntity> Copy(FQ[]? filters = null, Query[]? searches = null, SortField[]? sortFields = null, Facet[]? facets = null, HighlightField[]? highlights = null, int? start = null, int? rows = null, bool? ignoreDefaultQueries = null)
+        // A caller's own field list, like Select's, lists only single-value fields, so it never asks for the children.
+        private IEnumerable<IQuery> GetChildParameters(IQuery[] extraParameters)
+        {
+            if (_children.Length == 0)
+            {
+                return Array.Empty<IQuery>();
+            }
+
+            var parameters = _children.SelectMany(child => child.CreateParameters()).Cast<IQuery>().ToList();
+            if (!extraParameters.Any(parameter => parameter is FL))
+            {
+                parameters.Add(CreateFieldList(AllFields));
+            }
+
+            return parameters;
+        }
+
+        private FL CreateFieldList(params string[] fieldNames)
+        {
+            var transformers = _children.Select(child => (IQuery)child.CreateTransformer());
+            return new FL(transformers.Prepend(new Fields(fieldNames)).ToArray());
+        }
+
+        private SolrQuery<TKey, TEntity> Copy(FQ[]? filters = null, Query[]? searches = null, SortField[]? sortFields = null, Facet[]? facets = null, HighlightField[]? highlights = null, ChildDocuments[]? children = null, int? start = null, int? rows = null, bool? ignoreDefaultQueries = null)
         {
             return new SolrQuery<TKey, TEntity>(
                 _repository,
@@ -516,6 +583,7 @@ namespace SolrCore.Linq
                 sortFields ?? _sortFields,
                 facets ?? _facets,
                 highlights ?? _highlights,
+                children ?? _children,
                 start ?? _start,
                 rows ?? _rows,
                 ignoreDefaultQueries ?? _ignoreDefaultQueries);

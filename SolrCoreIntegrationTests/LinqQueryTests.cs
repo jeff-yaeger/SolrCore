@@ -445,10 +445,9 @@ namespace SolrCoreIntegrationTests
             {
                 Assert.That(groups, Has.Count.EqualTo(2));
                 Assert.That(groups.SelectMany(group => group.DocList.Docs).Select(product => product.Id), Is.Unique);
-                // On SolrCloud, Chain is left out when its shard ranks two other prices first, because Solr only asks shards for groups they ranked.
-                Assert.That(
-                    groups.Single(group => group.Value == "20.0").DocList.Docs.Select(product => product.Name),
-                    SolrServer.IsSolrCloud ? Is.EqualTo(new[] { "Basket", "Chain" }).Or.EqualTo(new[] { "Basket" }) : Is.EqualTo(new[] { "Basket", "Chain" }));
+                // On SolrCloud, Basket and Chain are often on different shards, and Chain's shard may rank two other prices first.
+                Assert.That(groups.Single(group => group.Value == "20.0").DocList.Docs.Select(product => product.Name), Is.EqualTo(new[] { "Basket", "Chain" }));
+                Assert.That(groups.Single(group => group.Value == "20.0").DocList.NumFound, Is.EqualTo(2));
             });
         }
 
