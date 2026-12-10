@@ -521,6 +521,7 @@ var suggestions = await _items.SuggestAsync(text, count: 8, contextFilter: "true
 - The text is read as words. Symbols around them are ignored, and AND, OR or a colon have no special meaning. Text without a letter, digit or emoji returns an empty list without asking Solr, because the suggester would return its top suggestions for it.
 - Solr returns a suggestion for each document. SolrCore returns suggestions with the same text and payload once, and asks Solr for more so the list still fills up. With the id as the payload, products with the same name each come back.
 - The suggester doesn't see new or changed documents until it's built again. Call `BuildSuggesterAsync()` after writes or on a timer. It reads the whole core on every shard, so it can take a while on a large core.
+- On a large core the build can take longer than the server's Timeout. BuildSuggesterAsync then throws, but Solr finishes the build, and suggestions come from the previous build until it does.
 - Asking before the first build throws a SolrException that says to call BuildSuggesterAsync. A core without the /suggest handler throws one with status 404.
 - Soft-deleted documents are suggested too, unless the suggester's context field holds the soft delete field and you pass `contextFilter: "true"`. The setup below does that.
 - The text comes back as it was saved, not escaped for HTML.
