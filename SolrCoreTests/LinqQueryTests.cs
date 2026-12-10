@@ -12,6 +12,7 @@ namespace SolrCoreTests
     using SolrCore.Query;
     using SolrCore.QueryBuilder;
     using SolrCore.Repository;
+    using SolrCore.SpellChecking;
 
     public class LinqQueryTests
     {
@@ -35,6 +36,10 @@ namespace SolrCoreTests
 
         private const string ExpectedExcludedFacet =
             "json.facet={\"Name\":{\"type\":\"terms\",\"field\":\"name_s\",\"limit\":10,\"refine\":true,\"domain\":{\"excludeTags\":\"name\"}}}";
+
+        private const string SpellCheckResponse =
+            @"{""response"":{""numFound"":0,""start"":0,""docs"":[]},""spellcheck"":{""suggestions"":[""bkie"",{""numFound"":2,""startOffset"":0,""endOffset"":4,""suggestion"":[""bike"",""blue""]},""helmt"",{""numFound"":1,""startOffset"":7,""endOffset"":12,""suggestion"":[""helmet""]}],"
+            + @"""collations"":[""collation"",{""collationQuery"":""bike & helmet"",""hits"":3,""misspellingsAndCorrections"":[""bkie"",""bike"",""helmt"",""helmet""]},""collation"",{""collationQuery"":""blue & helmet"",""hits"":1,""misspellingsAndCorrections"":[""bkie"",""blue"",""helmt"",""helmet""]}]}}";
 
         private const string ExpectedHighlight =
             "hl=true&hl.method=unified&hl.requireFieldMatch=true&hl.fragsizeIsMinimum=false&hl.encoder=html&hl.fl=Description,name_s&f.Description.hl.snippets=2&f.Description.hl.fragsize=100&f.name_s.hl.snippets=1&f.name_s.hl.fragsize=200";
@@ -1019,6 +1024,56 @@ namespace SolrCoreTests
                 Assert.That(results.Select(result => result.Document.Name), Is.EqualTo(new[] { "Bike", "Bell" }));
                 Assert.That(results.Select(result => result.Score), Is.EqualTo(new[] { 2.5, 0.75 }));
             });
+        }
+
+        [Test]
+        public void SpellCheck_WithProperties_AsksSolrToCheckTheCorrectionsInTheirFields()
+        {
+            var query = _items.Search(item => item.Name == "bkie").SpellCheck("bkie", item => item.Name, item => item.Description);
+
+            Assert.That(Render(query), Does.EndWith("&spellcheck.maxCollationTries=10&spellcheck.collateParam.defType=edismax&spellcheck.collateParam.qf=name_s Description&spellcheck.collateParam.mm=100%"));
+        }
+
+        [Test]
+        public void SpellCheck_CalledTwice_KeepsTheLastOne()
+        {
+            var query = _items.Search(item => item.Name == "bkie").SpellCheck("first", item => item.Name).SpellCheck("second", item => item.Name);
+
+            Assert.That(Render(query), Does.Contain("&spellcheck.q=second&").And.Not.Contain("first"));
+        }
+
+        [Test]
+        public void SpellCheck_WithoutProperties_ThrowsArgumentException()
+        {
+            Assert.Throws<ArgumentException>(() => _items.Search(item => item.Name == "bkie").SpellCheck("bkie"));
+        }
+
+        [Test]
+        public async Task ToResponseAsync_WithASpellCheck_SendsTheTextAsOneParameterAndReadsTheResults()
+        {
+            _handler.ResponseContent = SpellCheckResponse;
+
+            var response = await _items.Search(item => item.Name == "bkie").SpellCheck("bkie & helmt", item => item.Name).ToResponseAsync();
+
+            var spellCheck = response.SpellCheck;
+            Assert.Multiple(() =>
+            {
+                Assert.That(_handler.Requests.Single().Content, Does.Contain("&spellcheck.q=bkie+%26+helmt&"));
+                Assert.That(spellCheck.Corrections, Is.EqualTo(new[] { new SpellingCorrection("bike & helmet", 3), new SpellingCorrection("blue & helmet", 1) }));
+                Assert.That(spellCheck.Suggestions.Select(suggestion => suggestion.Word), Is.EqualTo(new[] { "bkie", "helmt" }));
+                Assert.That(spellCheck.Suggestions[0].Alternatives, Is.EqualTo(new[] { "bike", "blue" }));
+                Assert.That(spellCheck.Suggestions[1].Alternatives, Is.EqualTo(new[] { "helmet" }));
+            });
+        }
+
+        [Test]
+        public async Task ToResponseAsync_WithASpellCheckOfYourOwn_UsesItsCountsAndThePropertyNames()
+        {
+            _handler.ResponseContent = SpellCheckResponse;
+
+            await _items.Search(item => item.Name == "bkie").SpellCheck(new SpellCheck("bkie", new[] { nameof(CatalogItem.Name) }, corrections: 3, suggestionsPerWord: 2)).ToResponseAsync();
+
+            Assert.That(ReadParameters(_handler.Requests.Single()), Does.Contain("&spellcheck.count=2&").And.Contain("&spellcheck.maxCollations=3&").And.Contain("&spellcheck.collateParam.qf=name_s&"));
         }
 
         private static string Page(string nextCursorMark, params string[] ids)

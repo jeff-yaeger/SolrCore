@@ -417,6 +417,29 @@ namespace SolrCoreIntegrationTests
         }
 
         [Test]
+        public async Task Where_WithTwoWordsOnATextProperty_FindsProductsWithEitherWord()
+        {
+            var tag = Guid.NewGuid().ToString("N");
+            var products = new[]
+            {
+                new Product { Tag = tag, Name = "Both", Description = "A red bike" },
+                new Product { Tag = tag, Name = "Red", Description = "A red bell" },
+                new Product { Tag = tag, Name = "Bike", Description = "A blue bike" },
+                new Product { Tag = tag, Name = "Neither", Description = "A blue bell" }
+            };
+            await SolrServer.Products.AddRangeAsync(products, SolrCommit.Soft);
+
+            var eitherWord = await SolrServer.Products.Where(product => product.Tag == tag && product.Description == "red bike").ToListAsync();
+            var bothWords = await SolrServer.Products.Where(product => product.Tag == tag && product.Description == "red" && product.Description == "bike").ToListAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(eitherWord.Select(product => product.Name), Is.EquivalentTo(new[] { "Both", "Red", "Bike" }));
+                Assert.That(bothWords.Select(product => product.Name), Is.EqualTo(new[] { "Both" }));
+            });
+        }
+
+        [Test]
         public async Task GroupBy_WhenCalled_ReturnsTheSameGroupsAsCSharpInSortOrder()
         {
             var expected = _catalog

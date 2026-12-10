@@ -15,6 +15,11 @@ Tested against Solr 9.11 and 10.1, standalone and SolrCloud.
 
 Changes:
 
+v11.4.0 -
+
+- Added spell checking: `.SpellCheck(searchText, item => item.Description)` in LINQ, or SpellCheck in QueryBuilder, returns corrections for what the user typed and suggestions for each misspelled word. Solr only returns a correction when a document has every word of it. It needs a one-time change to Solr's config, which the README shows.
+- Fixed the README, which said `==` on a text field finds documents with every word. It finds documents with any of the words, and always has. To require each word, join them with `&&`.
+
 v11.3.0 -
 
 - Added More Like This: `_items.SearchSimilar(item.Id, item => item.Description).Take(5).ToListAsync()` finds the documents that share the most words with one document. QueryBuilder has the MoreLikeThis query.
