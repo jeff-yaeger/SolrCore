@@ -69,7 +69,7 @@ namespace SolrCore
                 provider.GetRequiredService<IHttpClientFactory>(),
                 httpClientName,
                 provider.GetService<ILogger<SolrConnection>>()));
-            serviceCollection.TryAddSingleton<ISolrSerializer, SolrSerializer>();
+            serviceCollection.TryAddSingleton<ISolrSerializer>(_ => new SolrSerializer());
             serviceCollection.TryAddSingleton<ISolrWriteInterceptor, DoNothingSolrWriteInterceptor>();
 
             return new SolrCoreBuilder(serviceCollection, serverName, httpClientBuilder, options.DefaultRows);

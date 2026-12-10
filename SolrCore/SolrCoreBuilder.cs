@@ -2,8 +2,10 @@ namespace SolrCore
 {
     using System;
     using System.Collections.Generic;
+    using System.Diagnostics.CodeAnalysis;
     using System.Linq;
     using System.Net.Http;
+    using System.Text.Json.Serialization.Metadata;
     using Connection;
     using HealthChecks;
     using Interceptors;
@@ -43,7 +45,7 @@ namespace SolrCore
         /// <param name="coreName">The Solr core or collection.</param>
         /// <returns>This builder.</returns>
         /// <exception cref="InvalidOperationException">A repository for this type is already registered without a service key.</exception>
-        public SolrCoreBuilder AddSolrRepository<TKey, TEntity>(string coreName) where TEntity : class where TKey : IEquatable<TKey>
+        public SolrCoreBuilder AddSolrRepository<TKey, [DynamicallyAccessedMembers(DocumentMembers.Entity)] TEntity>(string coreName) where TEntity : class where TKey : IEquatable<TKey>
         {
             return AddSolrRepository<TKey, TEntity>(options => options.CoreName = coreName);
         }
@@ -55,7 +57,7 @@ namespace SolrCore
         /// <returns>This builder.</returns>
         /// <exception cref="ArgumentException">The core name is missing, the default commit is null, or the default rows are below 1.</exception>
         /// <exception cref="InvalidOperationException">A repository for this type is already registered without a service key.</exception>
-        public SolrCoreBuilder AddSolrRepository<TKey, TEntity>(Action<SolrRepositoryOptions> configure) where TEntity : class where TKey : IEquatable<TKey>
+        public SolrCoreBuilder AddSolrRepository<TKey, [DynamicallyAccessedMembers(DocumentMembers.Entity)] TEntity>(Action<SolrRepositoryOptions> configure) where TEntity : class where TKey : IEquatable<TKey>
         {
             var options = CreateRepositoryOptions(configure);
             var alreadyRegistered = Services.Any(descriptor => !descriptor.IsKeyedService && descriptor.ServiceType == typeof(ISolrRepository<TKey, TEntity>));
@@ -79,7 +81,7 @@ namespace SolrCore
         /// <returns>This builder.</returns>
         /// <exception cref="ArgumentException">The core name is missing, the default commit is null, or the default rows are below 1.</exception>
         /// <exception cref="InvalidOperationException">A repository for this type is already registered with this key.</exception>
-        public SolrCoreBuilder AddSolrRepository<TKey, TEntity>(object serviceKey, Action<SolrRepositoryOptions> configure) where TEntity : class where TKey : IEquatable<TKey>
+        public SolrCoreBuilder AddSolrRepository<TKey, [DynamicallyAccessedMembers(DocumentMembers.Entity)] TEntity>(object serviceKey, Action<SolrRepositoryOptions> configure) where TEntity : class where TKey : IEquatable<TKey>
         {
             ArgumentNullException.ThrowIfNull(serviceKey);
             var options = CreateRepositoryOptions(configure);
@@ -123,16 +125,32 @@ namespace SolrCore
         /// <summary>Replaces the JSON serializer for every Solr server in the app.</summary>
         /// <typeparam name="TSerializer">The serializer to use.</typeparam>
         /// <returns>This builder.</returns>
-        public SolrCoreBuilder UseSerializer<TSerializer>() where TSerializer : class, ISolrSerializer
+        public SolrCoreBuilder UseSerializer<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TSerializer>() where TSerializer : class, ISolrSerializer
         {
             Services.Replace(ServiceDescriptor.Singleton<ISolrSerializer, TSerializer>());
             return this;
         }
 
+#if NET9_0_OR_GREATER
+        /// <summary>
+        /// Reads and writes documents through a System.Text.Json source-generated context instead of reflection, for every Solr server in the app.
+        /// An app published with Native AOT needs it. The context lists the response type of each document, like <c>[JsonSerializable(typeof(SolrResponse&lt;Item&gt;))]</c>.
+        /// </summary>
+        /// <param name="typeInfoResolver">The app's <see cref="System.Text.Json.Serialization.JsonSerializerContext"/>.</param>
+        /// <returns>This builder.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="typeInfoResolver"/> is null.</exception>
+        public SolrCoreBuilder UseJsonContext(IJsonTypeInfoResolver typeInfoResolver)
+        {
+            ArgumentNullException.ThrowIfNull(typeInfoResolver);
+            Services.Replace(ServiceDescriptor.Singleton<ISolrSerializer>(new SolrSerializer(typeInfoResolver)));
+            return this;
+        }
+#endif
+
         /// <summary>Runs an interceptor before every add, update and delete, for every Solr server in the app.</summary>
         /// <typeparam name="TInterceptor">The interceptor to use.</typeparam>
         /// <returns>This builder.</returns>
-        public SolrCoreBuilder UseWriteInterceptor<TInterceptor>() where TInterceptor : class, ISolrWriteInterceptor
+        public SolrCoreBuilder UseWriteInterceptor<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TInterceptor>() where TInterceptor : class, ISolrWriteInterceptor
         {
             Services.Replace(ServiceDescriptor.Singleton<ISolrWriteInterceptor, TInterceptor>());
             return this;
@@ -164,7 +182,7 @@ namespace SolrCore
             return options;
         }
 
-        private SolrRepository<TKey, TEntity> CreateRepository<TKey, TEntity>(IServiceProvider provider, SolrRepositoryOptions options) where TEntity : class where TKey : IEquatable<TKey>
+        private SolrRepository<TKey, TEntity> CreateRepository<TKey, [DynamicallyAccessedMembers(DocumentMembers.Entity)] TEntity>(IServiceProvider provider, SolrRepositoryOptions options) where TEntity : class where TKey : IEquatable<TKey>
         {
             return new SolrRepository<TKey, TEntity>(
                 options,

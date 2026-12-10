@@ -68,7 +68,7 @@ namespace SolrCore.Linq
         public SolrQuery<TKey, TEntity> Where(Expression<Func<TEntity, bool>> predicate, string? tag = null)
         {
             ArgumentNullException.ThrowIfNull(predicate);
-            var filter = PredicateTranslator.Translate(predicate);
+            var filter = PredicateTranslator.Translate(predicate, SavedEnumValues);
             return filter is AllQuery ? this : Where(filter, tag);
         }
 
@@ -90,7 +90,7 @@ namespace SolrCore.Linq
         public SolrQuery<TKey, TEntity> Search(Expression<Func<TEntity, bool>> predicate)
         {
             ArgumentNullException.ThrowIfNull(predicate);
-            var query = PredicateTranslator.Translate(predicate);
+            var query = PredicateTranslator.Translate(predicate, SavedEnumValues);
             return query is AllQuery ? this : Search(query);
         }
 
@@ -157,7 +157,7 @@ namespace SolrCore.Linq
                 throw new ArgumentException($"{children} holds values, not nested documents. Solr returns those with the document already.", nameof(children));
             }
 
-            var included = ChildDocuments.Create(children, filter, limit);
+            var included = ChildDocuments.Create(children, filter, limit, SavedEnumValues);
             return Copy(children: [.. _children.Where(existing => existing.FieldName != included.FieldName), included]);
         }
 
@@ -237,7 +237,7 @@ namespace SolrCore.Linq
         /// <returns>A new query. This one isn't changed.</returns>
         public SolrQuery<TKey, TEntity> FacetBy<TValue>(Expression<Func<TEntity, TValue>> field, int limit = 10, string? excludeTag = null, Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets = null)
         {
-            return Facet(FacetBuilder<TEntity>.CreateTermsFacet(field, limit, excludeTag, subFacets));
+            return Facet(FacetBuilder<TEntity>.CreateTermsFacet(field, limit, excludeTag, subFacets, SavedEnumValues));
         }
 
         /// <summary>Counts the documents in ranges of a numeric property. The results are named after the property.</summary>
@@ -251,7 +251,7 @@ namespace SolrCore.Linq
         /// <returns>A new query. This one isn't changed.</returns>
         public SolrQuery<TKey, TEntity> FacetByRange<TValue>(Expression<Func<TEntity, TValue>> field, double start, double end, double gap, string? excludeTag = null, Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets = null)
         {
-            return Facet(FacetBuilder<TEntity>.CreateRangeFacet(field, start, end, gap, excludeTag, subFacets));
+            return Facet(FacetBuilder<TEntity>.CreateRangeFacet(field, start, end, gap, excludeTag, subFacets, SavedEnumValues));
         }
 
         /// <summary>Counts the documents in ranges of a date property. The results are named after the property.</summary>
@@ -265,7 +265,7 @@ namespace SolrCore.Linq
         /// <returns>A new query. This one isn't changed.</returns>
         public SolrQuery<TKey, TEntity> FacetByRange<TValue>(Expression<Func<TEntity, TValue>> field, DateTime start, DateTime end, string gap, string? excludeTag = null, Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets = null)
         {
-            return Facet(FacetBuilder<TEntity>.CreateRangeFacet(field, start, end, gap, excludeTag, subFacets));
+            return Facet(FacetBuilder<TEntity>.CreateRangeFacet(field, start, end, gap, excludeTag, subFacets, SavedEnumValues));
         }
 
         /// <summary>Counts the documents that match a condition. Read the count with <c>Facets.GetCount(name)</c>.</summary>
@@ -277,7 +277,7 @@ namespace SolrCore.Linq
         /// <exception cref="NotSupportedException">Part of the condition can't be turned into a Solr query.</exception>
         public SolrQuery<TKey, TEntity> FacetByQuery(string name, Expression<Func<TEntity, bool>> predicate, string? excludeTag = null, Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets = null)
         {
-            return Facet(FacetBuilder<TEntity>.CreateQueryFacet(name, predicate, excludeTag, subFacets));
+            return Facet(FacetBuilder<TEntity>.CreateQueryFacet(name, predicate, excludeTag, subFacets, SavedEnumValues));
         }
 
         /// <summary>Works out one number over the matches, such as the lowest price. It's named after what it works out, like <c>MinimumPrice</c>; read it with <c>GetStat</c>.</summary>
@@ -320,7 +320,7 @@ namespace SolrCore.Linq
         /// Checks the spelling of what the user typed, for a "did you mean" link. Read the results from <c>SpellCheck</c> on <see cref="ToResponseAsync"/>'s response.
         /// Solr's spellcheck component has to be added to the core's /select handler first, as the README shows. Replaces an earlier spell check.
         /// </summary>
-        /// <param name="text">What the user typed. Empty text checks nothing.</param>
+        /// <param name="text">What the user typed, read as plain words: a minus, quotes or field:value have no special meaning. Empty text checks nothing.</param>
         /// <param name="fields">
         /// The properties the text is searched in, like <c>item =&gt; item.Name</c>. Solr runs each corrected text against them, with the query's Where filters,
         /// and only returns the corrections that find a document with every word.
@@ -361,6 +361,14 @@ namespace SolrCore.Linq
             get
             {
                 return _repository;
+            }
+        }
+
+        private SavedEnumValues SavedEnumValues
+        {
+            get
+            {
+                return _repository is SolrRepository<TKey, TEntity> repository ? repository.SavedEnumValues : SavedEnumValues.WithReflection;
             }
         }
 

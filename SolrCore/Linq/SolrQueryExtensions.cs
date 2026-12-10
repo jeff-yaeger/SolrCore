@@ -2,6 +2,7 @@ namespace SolrCore.Linq
 {
     using System;
     using System.Collections.Generic;
+    using System.Diagnostics.CodeAnalysis;
     using System.Linq.Expressions;
     using System.Threading;
     using System.Threading.Tasks;
@@ -25,7 +26,7 @@ namespace SolrCore.Linq
         /// <returns>A task that completes when Solr has accepted the delete.</returns>
         /// <exception cref="InvalidOperationException">The query has no Where or Search, which would delete every document, or uses Skip or Take, which Solr can't apply to a delete.</exception>
         /// <exception cref="SolrException">Solr rejected the delete.</exception>
-        public static async Task DeleteAsync<TKey, TEntity>(this SolrQuery<TKey, TEntity> query, SolrCommit? commit = null, CancellationToken cancellationToken = default)
+        public static async Task DeleteAsync<TKey, [DynamicallyAccessedMembers(DocumentMembers.Document)] TEntity>(this SolrQuery<TKey, TEntity> query, SolrCommit? commit = null, CancellationToken cancellationToken = default)
             where TEntity : class, ISolrDocument<TKey>, new() where TKey : IEquatable<TKey>
         {
             ArgumentNullException.ThrowIfNull(query);

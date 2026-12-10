@@ -167,7 +167,7 @@ namespace SolrCoreTests
                 new SpellCheck("bkie & helmt", new[] { "Name", "description_t" }, corrections: 12, suggestionsPerWord: 3));
 
             Assert.That(queryBuilder.Render(new Builder(_translations)), Is.EqualTo(
-                "?q=name_s:bkie&indent=false&spellcheck=true&spellcheck.q=bkie & helmt&spellcheck.count=3&spellcheck.collate=true&spellcheck.collateExtendedResults=true"
+                "?q=name_s:bkie&indent=false&spellcheck=true&spellcheck.q=bkie \\& helmt&spellcheck.count=3&spellcheck.collate=true&spellcheck.collateExtendedResults=true"
                 + "&spellcheck.maxCollations=12&spellcheck.maxCollationTries=12&spellcheck.collateParam.defType=edismax&spellcheck.collateParam.qf=name_s description_t&spellcheck.collateParam.mm=100%"));
         }
 
@@ -179,10 +179,41 @@ namespace SolrCoreTests
             Assert.That(queryBuilder.Render(new Builder(_translations)), Is.EqualTo("?q=*:*&indent=false"));
         }
 
+        [TestCase("-bkie", @"\-bkie")]
+        [TestCase("bkie name_s:Bike", @"bkie name_s\:Bike")]
+        [TestCase("bkie AND helmt OR red NOT blue", @"bkie \AND helmt \OR red \NOT blue")]
+        [TestCase("\"bkie helmt\"", "\\\"bkie helmt\\\"")]
+        [TestCase("{!lucene}bkie", @"\{\!lucene\}bkie")]
+        [TestCase("bkie \\", @"bkie \\")]
+        [TestCase("bkie\thelmt  (red)", "bkie\thelmt  \\(red\\)")]
+        [TestCase("ANDROID and bkie", "ANDROID and bkie")]
+        public void Render_WithQuerySyntaxInTheSpellCheckText_EscapesEachWordAndKeepsTheSpaces(string text, string expected)
+        {
+            var queryBuilder = new QueryBuilder(new SpellCheck(text, new[] { "Name" }));
+
+            Assert.That(queryBuilder.Render(new Builder(_translations)), Does.Contain($"&spellcheck.q={expected}&"));
+        }
+
         [Test]
         public void SpellCheck_WithoutFields_ThrowsArgumentException()
         {
             Assert.Throws<ArgumentException>(() => new SpellCheck("bkie", Array.Empty<string>()));
+        }
+
+        [Test]
+        public void SpellCheck_WithAnEmptyOrNullFieldName_ThrowsArgumentException()
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.Throws<ArgumentException>(() => new SpellCheck("bkie", new[] { "Name", string.Empty }));
+                Assert.Throws<ArgumentException>(() => new SpellCheck("bkie", new[] { "Name", null! }));
+            });
+        }
+
+        [Test]
+        public void SpellCheck_WithNullText_ThrowsArgumentNullException()
+        {
+            Assert.Throws<ArgumentNullException>(() => new SpellCheck(null!, new[] { "Name" }));
         }
 
         [TestCase(0, 5)]

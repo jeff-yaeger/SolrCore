@@ -10,9 +10,11 @@ namespace SolrCore.Linq
     public sealed class FacetBuilder<TEntity>
     {
         private readonly List<Facet> _facets = new List<Facet>();
+        private readonly SavedEnumValues _savedEnumValues;
 
-        internal FacetBuilder()
+        internal FacetBuilder(SavedEnumValues savedEnumValues)
         {
+            _savedEnumValues = savedEnumValues;
         }
 
         /// <summary>Counts the documents for each value of a property, most common first. The results are named after the property; read them with <c>GetBuckets(item =&gt; item.Brand)</c>.</summary>
@@ -23,7 +25,7 @@ namespace SolrCore.Linq
         /// <returns>This builder.</returns>
         public FacetBuilder<TEntity> FacetBy<TValue>(Expression<Func<TEntity, TValue>> field, int limit = 10, Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets = null)
         {
-            return Facet(CreateTermsFacet(field, limit, excludeTag: null, subFacets));
+            return Facet(CreateTermsFacet(field, limit, excludeTag: null, subFacets, _savedEnumValues));
         }
 
         /// <summary>Counts the documents in ranges of a numeric property. The results are named after the property.</summary>
@@ -36,7 +38,7 @@ namespace SolrCore.Linq
         /// <returns>This builder.</returns>
         public FacetBuilder<TEntity> FacetByRange<TValue>(Expression<Func<TEntity, TValue>> field, double start, double end, double gap, Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets = null)
         {
-            return Facet(CreateRangeFacet(field, start, end, gap, excludeTag: null, subFacets));
+            return Facet(CreateRangeFacet(field, start, end, gap, excludeTag: null, subFacets, _savedEnumValues));
         }
 
         /// <summary>Counts the documents in ranges of a date property. The results are named after the property.</summary>
@@ -49,7 +51,7 @@ namespace SolrCore.Linq
         /// <returns>This builder.</returns>
         public FacetBuilder<TEntity> FacetByRange<TValue>(Expression<Func<TEntity, TValue>> field, DateTime start, DateTime end, string gap, Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets = null)
         {
-            return Facet(CreateRangeFacet(field, start, end, gap, excludeTag: null, subFacets));
+            return Facet(CreateRangeFacet(field, start, end, gap, excludeTag: null, subFacets, _savedEnumValues));
         }
 
         /// <summary>Counts the documents that match a condition. Read the count with <c>Facets.GetCount(name)</c>.</summary>
@@ -60,7 +62,7 @@ namespace SolrCore.Linq
         /// <exception cref="NotSupportedException">Part of the condition can't be turned into a Solr query.</exception>
         public FacetBuilder<TEntity> FacetByQuery(string name, Expression<Func<TEntity, bool>> predicate, Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets = null)
         {
-            return Facet(CreateQueryFacet(name, predicate, excludeTag: null, subFacets));
+            return Facet(CreateQueryFacet(name, predicate, excludeTag: null, subFacets, _savedEnumValues));
         }
 
         /// <summary>Works out one number over the bucket's documents, such as the average price. It's named after what it works out, like <c>AveragePrice</c>.</summary>
@@ -86,43 +88,43 @@ namespace SolrCore.Linq
             return this;
         }
 
-        internal static TermsFacet CreateTermsFacet<TValue>(Expression<Func<TEntity, TValue>> field, int limit, string? excludeTag, Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets)
+        internal static TermsFacet CreateTermsFacet<TValue>(Expression<Func<TEntity, TValue>> field, int limit, string? excludeTag, Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets, SavedEnumValues savedEnumValues)
         {
             ArgumentNullException.ThrowIfNull(field);
             return new TermsFacet(FieldPath.GetPropertyName(field), FieldPath.GetFieldName(field), limit)
             {
                 ExcludeTag = excludeTag,
-                SubFacets = Build(subFacets)
+                SubFacets = Build(subFacets, savedEnumValues)
             };
         }
 
-        internal static RangeFacet CreateRangeFacet<TValue>(Expression<Func<TEntity, TValue>> field, double start, double end, double gap, string? excludeTag, Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets)
+        internal static RangeFacet CreateRangeFacet<TValue>(Expression<Func<TEntity, TValue>> field, double start, double end, double gap, string? excludeTag, Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets, SavedEnumValues savedEnumValues)
         {
             ArgumentNullException.ThrowIfNull(field);
             return new RangeFacet(FieldPath.GetPropertyName(field), FieldPath.GetFieldName(field), start, end, gap)
             {
                 ExcludeTag = excludeTag,
-                SubFacets = Build(subFacets)
+                SubFacets = Build(subFacets, savedEnumValues)
             };
         }
 
-        internal static RangeFacet CreateRangeFacet<TValue>(Expression<Func<TEntity, TValue>> field, DateTime start, DateTime end, string gap, string? excludeTag, Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets)
+        internal static RangeFacet CreateRangeFacet<TValue>(Expression<Func<TEntity, TValue>> field, DateTime start, DateTime end, string gap, string? excludeTag, Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets, SavedEnumValues savedEnumValues)
         {
             ArgumentNullException.ThrowIfNull(field);
             return new RangeFacet(FieldPath.GetPropertyName(field), FieldPath.GetFieldName(field), start, end, gap)
             {
                 ExcludeTag = excludeTag,
-                SubFacets = Build(subFacets)
+                SubFacets = Build(subFacets, savedEnumValues)
             };
         }
 
-        internal static QueryFacet CreateQueryFacet(string name, Expression<Func<TEntity, bool>> predicate, string? excludeTag, Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets)
+        internal static QueryFacet CreateQueryFacet(string name, Expression<Func<TEntity, bool>> predicate, string? excludeTag, Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets, SavedEnumValues savedEnumValues)
         {
             ArgumentNullException.ThrowIfNull(predicate);
-            return new QueryFacet(name, PredicateTranslator.Translate(predicate))
+            return new QueryFacet(name, PredicateTranslator.Translate(predicate, savedEnumValues))
             {
                 ExcludeTag = excludeTag,
-                SubFacets = Build(subFacets)
+                SubFacets = Build(subFacets, savedEnumValues)
             };
         }
 
@@ -141,14 +143,14 @@ namespace SolrCore.Linq
             return $"{statistic}{FieldPath.GetPropertyName(field)}";
         }
 
-        private static IReadOnlyList<Facet> Build(Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets)
+        private static IReadOnlyList<Facet> Build(Func<FacetBuilder<TEntity>, FacetBuilder<TEntity>>? subFacets, SavedEnumValues savedEnumValues)
         {
             if (subFacets == null)
             {
                 return Array.Empty<Facet>();
             }
 
-            return subFacets(new FacetBuilder<TEntity>())._facets;
+            return subFacets(new FacetBuilder<TEntity>(savedEnumValues))._facets;
         }
     }
 }

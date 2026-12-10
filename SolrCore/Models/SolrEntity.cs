@@ -2,6 +2,7 @@ namespace SolrCore.Models
 {
     using System.Collections.Concurrent;
     using System.Collections.Generic;
+    using System.Diagnostics.CodeAnalysis;
     using System.Linq;
     using System.Reflection;
     using Query;
@@ -12,7 +13,7 @@ namespace SolrCore.Models
     /// and holds the type's default queries.
     /// </summary>
     /// <typeparam name="T">The document class itself.</typeparam>
-    public abstract class SolrEntity<T> where T : class
+    public abstract class SolrEntity<[DynamicallyAccessedMembers(DocumentMembers.Document)] T> where T : class
     {
         /// <summary>Solr field names by property name, for every property with <see cref="SolrFieldNameAttribute"/>.</summary>
         public static readonly IDictionary<string, string> Translations;

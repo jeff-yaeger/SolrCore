@@ -14,6 +14,10 @@ namespace SolrCoreTests
     using SolrCore.Repository;
     using SolrCore.SpellChecking;
 
+    [TestFixture(false)]
+#if NET9_0_OR_GREATER
+    [TestFixture(true)]
+#endif
     public class LinqQueryTests
     {
         private const string ExpectedFacets =
@@ -39,7 +43,7 @@ namespace SolrCoreTests
 
         private const string SpellCheckResponse =
             @"{""response"":{""numFound"":0,""start"":0,""docs"":[]},""spellcheck"":{""suggestions"":[""bkie"",{""numFound"":2,""startOffset"":0,""endOffset"":4,""suggestion"":[""bike"",""blue""]},""helmt"",{""numFound"":1,""startOffset"":7,""endOffset"":12,""suggestion"":[""helmet""]}],"
-            + @"""collations"":[""collation"",{""collationQuery"":""bike & helmet"",""hits"":3,""misspellingsAndCorrections"":[""bkie"",""bike"",""helmt"",""helmet""]},""collation"",{""collationQuery"":""blue & helmet"",""hits"":1,""misspellingsAndCorrections"":[""bkie"",""blue"",""helmt"",""helmet""]}]}}";
+            + @"""collations"":[""collation"",{""collationQuery"":""bike \\& helmet"",""hits"":3,""misspellingsAndCorrections"":[""bkie"",""bike"",""helmt"",""helmet""]},""collation"",{""collationQuery"":""blue \\& helmet"",""hits"":1,""misspellingsAndCorrections"":[""bkie"",""blue"",""helmt"",""helmet""]}]}}";
 
         private const string ExpectedHighlight =
             "hl=true&hl.method=unified&hl.requireFieldMatch=true&hl.fragsizeIsMinimum=false&hl.encoder=html&hl.fl=Description,name_s&f.Description.hl.snippets=2&f.Description.hl.fragsize=100&f.name_s.hl.snippets=1&f.name_s.hl.fragsize=200";
@@ -70,19 +74,31 @@ namespace SolrCoreTests
 
         private const string TwoItems = "{\"response\":{\"numFound\":2,\"start\":0,\"docs\":[{\"id\":\"1\",\"name_s\":\"Bike\"},{\"id\":\"2\",\"name_s\":\"Bell\"}]}}";
 
+        private readonly bool _useJsonContext;
         private RecordingHttpMessageHandler _handler = null!;
         private ServiceProvider _provider = null!;
         private ISolrRepository<string, CatalogItem> _items = null!;
+
+        public LinqQueryTests(bool useJsonContext)
+        {
+            _useJsonContext = useJsonContext;
+        }
 
         [SetUp]
         public void Setup()
         {
             _handler = new RecordingHttpMessageHandler { ResponseContent = TwoItems };
             var services = new ServiceCollection();
-            services.AddSolrCore(options => options.BaseAddress = new Uri("http://solr:8983/"))
+            var solr = services.AddSolrCore(options => options.BaseAddress = new Uri("http://solr:8983/"))
                 .AddSolrRepository<string, CatalogItem>("items")
-                .AddSolrRepository<string, StandardSoftDeleteItem>("soft_items")
-                .HttpClient.ConfigurePrimaryHttpMessageHandler(() => _handler);
+                .AddSolrRepository<string, StandardSoftDeleteItem>("soft_items");
+            solr.HttpClient.ConfigurePrimaryHttpMessageHandler(() => _handler);
+#if NET9_0_OR_GREATER
+            if (_useJsonContext)
+            {
+                solr.UseJsonContext(TestJsonContext.Default);
+            }
+#endif
             _provider = services.BuildServiceProvider();
             _items = _provider.GetRequiredService<ISolrRepository<string, CatalogItem>>();
         }
@@ -1058,7 +1074,7 @@ namespace SolrCoreTests
             var spellCheck = response.SpellCheck;
             Assert.Multiple(() =>
             {
-                Assert.That(_handler.Requests.Single().Content, Does.Contain("&spellcheck.q=bkie+%26+helmt&"));
+                Assert.That(_handler.Requests.Single().Content, Does.Contain("&spellcheck.q=bkie+%5C%26+helmt&"));
                 Assert.That(spellCheck.Corrections, Is.EqualTo(new[] { new SpellingCorrection("bike & helmet", 3), new SpellingCorrection("blue & helmet", 1) }));
                 Assert.That(spellCheck.Suggestions.Select(suggestion => suggestion.Word), Is.EqualTo(new[] { "bkie", "helmt" }));
                 Assert.That(spellCheck.Suggestions[0].Alternatives, Is.EqualTo(new[] { "bike", "blue" }));

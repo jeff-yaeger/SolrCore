@@ -2,6 +2,7 @@ namespace SolrCore.Models
 {
     using System;
     using System.Collections.Generic;
+    using System.Diagnostics.CodeAnalysis;
     using System.Reflection;
     using Facets;
     using Grouping;
@@ -77,6 +78,7 @@ namespace SolrCore.Models
             return Array.Empty<string>();
         }
 
+        [UnconditionalSuppressMessage("Trimming", "IL2090", Justification = "If trimming removed the property, GetProperty returns null and the name is used as given, which works when it's the Solr field name. A JSON context keeps the properties of the documents it reads, because the code it generates looks them up by name.")]
         private static string GetSolrFieldName(string propertyName)
         {
             return typeof(T).GetProperty(propertyName)?.GetCustomAttribute<SolrFieldNameAttribute>(inherit: true)?.Name ?? propertyName;

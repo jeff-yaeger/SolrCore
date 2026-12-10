@@ -6,9 +6,14 @@ namespace SolrCoreIntegrationTests
     using SolrCore.Linq;
     using SolrCore.Query;
     using SolrCore.QueryBuilder;
+    using SolrCore.Repository;
 
     // Builds random Where, OrderBy, ThenBy, Skip and Take chains on Product.Parts from a fixed seed, and expects Solr to return the parts
     // the same chain gives in C#, in the same order. Strings are compared by character code, because that's how Solr sorts a string field.
+    [TestFixture(false)]
+#if NET9_0_OR_GREATER
+    [TestFixture(true)]
+#endif
     public class IncludeChildrenSortTests
     {
         private const int CaseCount = 80;
@@ -19,7 +24,15 @@ namespace SolrCoreIntegrationTests
         private static readonly double?[] Prices = { null, 0, -1, 5, 7.5, -1000.25, double.PositiveInfinity };
 
         private readonly string _tag = Guid.NewGuid().ToString("N");
+        private readonly bool _useJsonContext;
         private List<Product> _products = new();
+
+        public IncludeChildrenSortTests(bool useJsonContext)
+        {
+            _useJsonContext = useJsonContext;
+        }
+
+        private ISolrRepository<string, Product> Products => SolrServer.GetProducts(_useJsonContext);
 
         [OneTimeSetUp]
         public async Task AddProductsAsync()
@@ -33,14 +46,14 @@ namespace SolrCoreIntegrationTests
                 Name = $"Product {index}",
                 Parts = CreateParts(random, partCount: index switch { 1 => 0, 2 => 1, _ => random.Next(2, 25) })
             }).ToList();
-            await SolrServer.Products.AddRangeAsync(_products, SolrCommit.Hard);
+            await Products.AddRangeAsync(_products, SolrCommit.Hard);
         }
 
         [TestCaseSource(nameof(Cases))]
         public async Task IncludeChildren_WithARandomChain_ReturnsThePartsCSharpGives(ChildCase childCase)
         {
             var expected = _products.ToDictionary(product => product.Id, product => GetPartIdsInCSharp(product, childCase));
-            var query = SolrServer.Products.Where(product => product.Tag == _tag).IncludeChildren(BuildChain(childCase, ordinal: false));
+            var query = Products.Where(product => product.Tag == _tag).IncludeChildren(BuildChain(childCase, ordinal: false));
 
             var listed = await query.Take(ProductCount).ToListAsync();
             var paged = new List<Product>();
@@ -62,8 +75,8 @@ namespace SolrCoreIntegrationTests
             var expected = _products.ToDictionary(product => product.Id, product => GetPartIdsInCSharp(product, childCase, includeMaxPrice: true));
             var tagged = new Q(new ByField<Product>(nameof(Product.Tag), _tag));
 
-            var allFields = await SolrServer.Products.GetAsync(new QueryBuilder(tagged, new FL(BuildChild(childCase)), new Rows(ProductCount)));
-            var listedFields = await SolrServer.Products.GetAsync(
+            var allFields = await Products.GetAsync(new QueryBuilder(tagged, new FL(BuildChild(childCase)), new Rows(ProductCount)));
+            var listedFields = await Products.GetAsync(
                 new QueryBuilder(tagged, new FL(new Fields<Product>(nameof(Product.Id), nameof(Product.Name)), BuildChild(childCase)), new Rows(ProductCount)));
 
             Assert.Multiple(() =>
@@ -83,7 +96,7 @@ namespace SolrCoreIntegrationTests
                 new Q(new ByField("id", product.Id)),
                 new FL(new Fields<Product>(nameof(Product.Name)), new Child(nameof(Product.Parts), new Sort<Part>(nameof(Part.Price)))));
 
-            var response = await SolrServer.Products.GetAsync(query);
+            var response = await Products.GetAsync(query);
 
             Assert.That(response.Response.Docs.Single().Parts?.Select(part => part.Id), Is.EqualTo(expected));
         }
@@ -93,7 +106,7 @@ namespace SolrCoreIntegrationTests
         {
             var product = _products.Where(product => product.Parts?.Count > 3).MaxBy(product => product.Parts!.Count)!;
             var expected = product.Parts!.OrderByDescending(part => part.Price).ThenBy(part => part.Name, StringComparer.Ordinal).Skip(1).Take(3).Select(part => part.Id).ToList();
-            var query = SolrServer.Products
+            var query = Products
                 .Search(item => item.Id == product.Id)
                 .IncludeChildren(item => item.Parts!.OrderByDescending(part => part.Price).ThenBy(part => part.Name).Skip(1).Take(3));
 
@@ -119,11 +132,11 @@ namespace SolrCoreIntegrationTests
             var cheapest = product.Parts!.OrderBy(part => part.Price).Take(2).Select(part => part.Id);
             var dearest = product.Parts!.OrderByDescending(part => part.Price).Take(2).Select(part => part.Id);
 
-            var withBoth = await SolrServer.Products
+            var withBoth = await Products
                 .Where(item => item.Id == product.Id)
                 .IncludeChildren(item => item.Parts!.OrderBy(part => part.Price).Take(2))
                 .FirstOrDefaultAsync();
-            var replaced = await SolrServer.Products
+            var replaced = await Products
                 .Where(item => item.Id == product.Id)
                 .IncludeChildren(item => item.Parts!.OrderBy(part => part.Price).Take(2))
                 .IncludeChildren(item => item.Parts!.OrderByDescending(part => part.Price).Take(2))
@@ -147,8 +160,8 @@ namespace SolrCoreIntegrationTests
                 Name = "Train",
                 Parts = Enumerable.Range(0, MostSubqueryChildren + 5).Select(index => new Part { Name = $"Car {index:D5}", Price = index }).ToList()
             };
-            await SolrServer.Products.AddAsync(product, SolrCommit.Hard);
-            var query = SolrServer.Products.Where(item => item.Tag == tag);
+            await Products.AddAsync(product, SolrCommit.Hard);
+            var query = Products.Where(item => item.Tag == tag);
 
             var sorted = await query.IncludeChildren(item => item.Parts!.OrderByDescending(part => part.Price)).FirstOrDefaultAsync();
             var taken = await query.IncludeChildren(item => item.Parts!.OrderByDescending(part => part.Price).Take(MostSubqueryChildren + 5)).FirstOrDefaultAsync();

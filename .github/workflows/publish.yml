@@ -53,4 +53,11 @@ jobs:
             dotnet run --project SolrCorePackageTests --configuration Release --framework $framework
           done
 
+      - name: Publish and run the Native AOT test app on .NET 9, 10 and 11
+        run: |
+          for framework in net9.0 net10.0 net11.0; do
+            dotnet publish SolrCoreAotTests --configuration Release --framework $framework --runtime linux-x64 --output aot/$framework
+            ./aot/$framework/SolrCoreAotTests
+          done
+
       - run: dotnet nuget push "artifacts/*.nupkg" --api-key "${{ secrets.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate

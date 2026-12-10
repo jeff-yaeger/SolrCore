@@ -8,18 +8,21 @@ namespace SolrCore.Serializer
     using System.Text.Json.Serialization;
     using Facets;
 
-    internal sealed class FacetResultsConverter : JsonConverter<FacetResults>
+    /// <summary>Reads the facet results Solr returns into <see cref="FacetResults"/> and writes them back. It's public so a JsonSerializerContext in the app, made for Native AOT, can use it.</summary>
+    public sealed class FacetResultsConverter : JsonConverter<FacetResults>
     {
         private const string BucketsProperty = "buckets";
         private const string CountProperty = "count";
         private const string ValueProperty = "val";
 
+        /// <inheritdoc />
         public override FacetResults Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             using var document = JsonDocument.ParseValue(ref reader);
             return ReadResults(document.RootElement, isBucket: false);
         }
 
+        /// <inheritdoc />
         public override void Write(Utf8JsonWriter writer, FacetResults value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();

@@ -4,6 +4,8 @@
         <TargetFrameworks>$(TestTargetFrameworks)</TargetFrameworks>
         <ImplicitUsings>enable</ImplicitUsings>
         <IsPackable>false</IsPackable>
+        <!-- CatalogItem.StatusName keeps the non-generic JsonStringEnumConverter most apps write. The JSON context tests run it without Native AOT, where it works. -->
+        <NoWarn>$(NoWarn);SYSLIB1034</NoWarn>
     </PropertyGroup>
 
     <ItemGroup>

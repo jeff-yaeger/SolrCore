@@ -10,11 +10,21 @@ namespace SolrCoreTests
     using SolrCore.Repository;
     using SolrCore.Serializer;
 
+    [TestFixture(false)]
+#if NET9_0_OR_GREATER
+    [TestFixture(true)]
+#endif
     public class SolrRepositoryTests
     {
         private const string TwoMatchingIds = "{\"response\":{\"numFound\":2,\"start\":0,\"docs\":[{\"id\":\"1\"},{\"id\":\"2\"}]}}";
 
+        private readonly bool _useJsonContext;
         private FakeSolrConnection _connection = null!;
+
+        public SolrRepositoryTests(bool useJsonContext)
+        {
+            _useJsonContext = useJsonContext;
+        }
 
         [SetUp]
         public void Setup()
@@ -201,8 +211,17 @@ namespace SolrCoreTests
             return new SolrRepository<string, TEntity>(
                 options ?? new SolrRepositoryOptions { CoreName = "items" },
                 _connection,
-                new SolrSerializer(),
+                CreateSerializer(),
                 interceptor ?? new DoNothingSolrWriteInterceptor());
+        }
+
+        private SolrSerializer CreateSerializer()
+        {
+#if NET9_0_OR_GREATER
+            return _useJsonContext ? new SolrSerializer(TestJsonContext.Default) : new SolrSerializer();
+#else
+            return new SolrSerializer();
+#endif
         }
     }
 }

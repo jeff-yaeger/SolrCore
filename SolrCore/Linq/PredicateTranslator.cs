@@ -13,16 +13,18 @@ namespace SolrCore.Linq
     {
         private readonly ParameterExpression _entity;
         private readonly ParameterExpression? _parent;
+        private readonly SavedEnumValues _savedEnumValues;
 
-        private PredicateTranslator(ParameterExpression entity, ParameterExpression? parent)
+        private PredicateTranslator(ParameterExpression entity, ParameterExpression? parent, SavedEnumValues savedEnumValues)
         {
             _entity = entity;
             _parent = parent;
+            _savedEnumValues = savedEnumValues;
         }
 
-        public static Query Translate(LambdaExpression predicate)
+        public static Query Translate(LambdaExpression predicate, SavedEnumValues savedEnumValues)
         {
-            return new PredicateTranslator(predicate.Parameters[0], parent: null).Translate(predicate.Body);
+            return new PredicateTranslator(predicate.Parameters[0], parent: null, savedEnumValues).Translate(predicate.Body);
         }
 
         private static Query MatchNothing()
@@ -177,12 +179,12 @@ namespace SolrCore.Linq
                 return value;
             }
 
-            if (comparison.NodeType is not (ExpressionType.Equal or ExpressionType.NotEqual) && SavedEnumValues.IsSavedAsText(member))
+            if (comparison.NodeType is not (ExpressionType.Equal or ExpressionType.NotEqual) && _savedEnumValues.IsSavedAsText(member))
             {
                 throw new NotSupportedException($"{member.Name} is saved as text by its JsonConverter, so Solr can't tell which value is larger in {comparison}. Use == or Contains instead.");
             }
 
-            return SavedEnumValues.ToSavedValue(member, value);
+            return _savedEnumValues.ToSavedValue(member, value);
         }
 
         // Nested documents aren't a field Solr can search, so a null check on them asks whether the document has any children there.
@@ -269,7 +271,7 @@ namespace SolrCore.Linq
                 throw Unsupported(call);
             }
 
-            var childFilter = new PredicateTranslator(childPredicate.Parameters[0], _entity).Translate(childPredicate.Body);
+            var childFilter = new PredicateTranslator(childPredicate.Parameters[0], _entity, _savedEnumValues).Translate(childPredicate.Body);
             if (call.Method.Name == nameof(Enumerable.Any))
             {
                 return new ChildMatchQuery(childFieldName, childFilter);
@@ -303,16 +305,16 @@ namespace SolrCore.Linq
 
             if (FieldPath.TryGetMember(collection, _entity, out member) && !References(item))
             {
-                var value = SavedEnumValues.ToSavedValue(member, ExpressionValues.Evaluate(item));
+                var value = _savedEnumValues.ToSavedValue(member, ExpressionValues.Evaluate(item));
                 return value == null ? MatchNothing() : new FieldValueQuery(FieldPath.GetFieldName(member), value);
             }
 
             throw Unsupported(call);
         }
 
-        private static Query TranslateOneOf(string fieldName, IEnumerable? values, MemberInfo member)
+        private Query TranslateOneOf(string fieldName, IEnumerable? values, MemberInfo member)
         {
-            var candidates = values?.Cast<object?>().Select(value => SavedEnumValues.ToSavedValue(member, ExpressionValues.ToSolrValue(value))).ToArray() ?? Array.Empty<object?>();
+            var candidates = values?.Cast<object?>().Select(value => _savedEnumValues.ToSavedValue(member, ExpressionValues.ToSolrValue(value))).ToArray() ?? Array.Empty<object?>();
             var matches = new List<Query>();
             foreach (var value in candidates.OfType<object>().Distinct())
             {

@@ -2,6 +2,7 @@ namespace SolrCore.Repository
 {
     using System;
     using System.Collections.Generic;
+    using System.Diagnostics.CodeAnalysis;
     using System.Threading;
     using System.Threading.Tasks;
     using Models;
@@ -96,7 +97,7 @@ namespace SolrCore.Repository
         /// <param name="commit">When Solr makes the change searchable. Leave it null to use the repository's <see cref="SolrRepositoryOptions.DefaultCommit"/>.</param>
         /// <param name="cancellationToken">Cancels the request.</param>
         /// <exception cref="SolrException">Solr rejected the request.</exception>
-        Task DeleteAsync<TDelete>(TKey id, SolrCommit? commit = null, CancellationToken cancellationToken = default) where TDelete : class, ISolrDocument<TKey>, new();
+        Task DeleteAsync<[DynamicallyAccessedMembers(DocumentMembers.Document)] TDelete>(TKey id, SolrCommit? commit = null, CancellationToken cancellationToken = default) where TDelete : class, ISolrDocument<TKey>, new();
         /// <summary>
         /// Deletes every document that matches the query, the same way as <see cref="DeleteAsync{TDelete}(TKey, SolrCommit?, CancellationToken)"/>.
         /// Removing a parent also removes its nested documents.
@@ -106,7 +107,7 @@ namespace SolrCore.Repository
         /// <param name="commit">When Solr makes the change searchable. Leave it null to use the repository's <see cref="SolrRepositoryOptions.DefaultCommit"/>.</param>
         /// <param name="cancellationToken">Cancels the request.</param>
         /// <exception cref="SolrException">Solr rejected the request.</exception>
-        Task DeleteAsync<TDelete>(Query query, SolrCommit? commit = null, CancellationToken cancellationToken = default) where TDelete : class, ISolrDocument<TKey>, new();
+        Task DeleteAsync<[DynamicallyAccessedMembers(DocumentMembers.Document)] TDelete>(Query query, SolrCommit? commit = null, CancellationToken cancellationToken = default) where TDelete : class, ISolrDocument<TKey>, new();
         /// <summary>
         /// Deletes every document in the core, the same way as <see cref="DeleteAsync{TDelete}(TKey, SolrCommit?, CancellationToken)"/>.
         /// </summary>
@@ -114,7 +115,7 @@ namespace SolrCore.Repository
         /// <param name="commit">When Solr makes the change searchable. Leave it null to use the repository's <see cref="SolrRepositoryOptions.DefaultCommit"/>.</param>
         /// <param name="cancellationToken">Cancels the request.</param>
         /// <exception cref="SolrException">Solr rejected the request.</exception>
-        Task DeleteAllAsync<TDelete>(SolrCommit? commit = null, CancellationToken cancellationToken = default) where TDelete : class, ISolrDocument<TKey>, new();
+        Task DeleteAllAsync<[DynamicallyAccessedMembers(DocumentMembers.Document)] TDelete>(SolrCommit? commit = null, CancellationToken cancellationToken = default) where TDelete : class, ISolrDocument<TKey>, new();
         /// <summary>
         /// Searches for the document with this id. A document added since the last commit isn't found until it's committed.
         /// </summary>

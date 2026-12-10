@@ -18,7 +18,7 @@ namespace SolrCore.Serializer
         /// <inheritdoc />
         public override void Write(Utf8JsonWriter writer, IUpdate value, JsonSerializerOptions options)
         {
-            JsonSerializer.Serialize(writer, value, value.GetType(), options);
+            JsonSerializer.Serialize(writer, value, options.GetTypeInfo(value.GetType()));
         }
     }
 }

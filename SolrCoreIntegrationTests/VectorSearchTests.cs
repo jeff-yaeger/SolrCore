@@ -5,7 +5,12 @@ namespace SolrCoreIntegrationTests
     using Models;
     using SolrCore;
     using SolrCore.Linq;
+    using SolrCore.Repository;
 
+    [TestFixture(false)]
+#if NET9_0_OR_GREATER
+    [TestFixture(true)]
+#endif
     public class VectorSearchTests
     {
         private const string VectorField = "embedding_v3";
@@ -15,6 +20,14 @@ namespace SolrCoreIntegrationTests
         private static readonly float[] RedVector = { 1f, 0f, 0f };
 
         private readonly string _tag = Guid.NewGuid().ToString("N");
+        private readonly bool _useJsonContext;
+
+        public VectorSearchTests(bool useJsonContext)
+        {
+            _useJsonContext = useJsonContext;
+        }
+
+        private ISolrRepository<string, Product> Products => SolrServer.GetProducts(_useJsonContext);
 
         [OneTimeSetUp]
         public async Task AddVectorFieldAndProductsAsync()
@@ -27,7 +40,7 @@ namespace SolrCoreIntegrationTests
                 new Product { Tag = _tag, Name = "Blue", Embedding = new[] { 0f, 1f, 0f } },
                 new Product { Tag = _tag, Name = "Green", Embedding = new[] { 0f, 0f, 1f } }
             };
-            await SolrServer.Products.AddRangeAsync(products, SolrCommit.Hard);
+            await Products.AddRangeAsync(products, SolrCommit.Hard);
         }
 
         [Test]
@@ -93,7 +106,7 @@ namespace SolrCoreIntegrationTests
 
         private SolrQuery<string, Product> Tagged()
         {
-            return SolrServer.Products.Where(product => product.Tag == _tag);
+            return Products.Where(product => product.Tag == _tag);
         }
 
         // Solr's default schema has no vector field type, so the tests add one the way an app's schema would.

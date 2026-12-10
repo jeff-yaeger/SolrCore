@@ -4,6 +4,7 @@ namespace SolrCore.QueryBuilder
     using System.Collections.Generic;
     using System.Globalization;
     using System.Linq;
+    using SolrCore.Query;
 
     /// <summary>
     /// Checks the spelling of what the user typed, for a "did you mean" link. Read the results from <c>SpellCheck</c> on the response.
@@ -19,7 +20,7 @@ namespace SolrCore.QueryBuilder
         private readonly string _text;
 
         /// <summary>Creates the spell check.</summary>
-        /// <param name="text">What the user typed. Empty text checks nothing.</param>
+        /// <param name="text">What the user typed, read as plain words: a minus, quotes or field:value have no special meaning. Empty text checks nothing.</param>
         /// <param name="fieldNames">
         /// The fields the text is searched in, as property names or Solr field names. Solr runs each corrected text against them, with the search's filters,
         /// and only returns the corrections that find a document with every word.
@@ -59,7 +60,8 @@ namespace SolrCore.QueryBuilder
 
             var fieldNames = _fieldNames.Select(fieldName => GetFieldName(fieldName, dto.Translations));
             yield return new Parameter("spellcheck", "true");
-            yield return new Parameter("spellcheck.q", _text);
+            // Solr checks a correction by searching for its text, so escaping keeps a user's minus or field:value from changing what that search finds.
+            yield return new Parameter("spellcheck.q", QueryValue.EscapeWords(_text));
             yield return new Parameter("spellcheck.count", _suggestionsPerWord.ToString(CultureInfo.InvariantCulture));
             yield return new Parameter("spellcheck.collate", "true");
             yield return new Parameter("spellcheck.collateExtendedResults", "true");
