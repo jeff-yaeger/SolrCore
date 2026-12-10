@@ -3,11 +3,15 @@ namespace SolrCore.Repository
     using System;
     using System.Collections.Generic;
     using System.Diagnostics.CodeAnalysis;
+    using System.Globalization;
     using System.Linq;
+    using System.Net;
     using System.Runtime.CompilerServices;
+    using System.Text;
     using System.Text.Json;
     using System.Threading;
     using System.Threading.Tasks;
+    using Autocompletion;
     using Connection;
     using Interceptors;
     using Linq;
@@ -29,6 +33,12 @@ namespace SolrCore.Repository
         private const int IdsPerPage = 10_000;
         private const string NextCursorMarkField = "nextCursorMark";
         private const string ResponseField = "response";
+        private const string SuggestHandler = "suggest";
+        private const string SuggesterNotBuilt = "suggester was not built";
+
+        // Solr returns a suggestion for each document, so documents with the same text take up several places in its count.
+        // Asking for more leaves room to drop those repeats and still return as many suggestions as asked for.
+        private const int SuggestionsAskedPerSuggestion = 5;
         private readonly SolrRepositoryOptions _options;
         private readonly ISolrSerializer _serializer;
         private readonly ISolrConnection _solrConnection;
@@ -120,6 +130,37 @@ namespace SolrCore.Repository
         {
             var query = GetByIdQuery<TResult>(id);
             return await QueryAsync<TResult>(query, CreateBuilder(ignoreDefaultQueries), cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        public async Task<List<Suggestion>> SuggestAsync(string text, int count = 10, string? dictionary = null, string? contextFilter = null, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(text);
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
+            if (!HasWords(text))
+            {
+                return new List<Suggestion>();
+            }
+
+            var parameters = CreateSuggestParameters(text, dictionary);
+            var askedCount = count > int.MaxValue / SuggestionsAskedPerSuggestion ? int.MaxValue : count * SuggestionsAskedPerSuggestion;
+            parameters.Add(new KeyValuePair<string, string>("suggest.count", askedCount.ToString(CultureInfo.InvariantCulture)));
+            if (!string.IsNullOrWhiteSpace(contextFilter))
+            {
+                parameters.Add(new KeyValuePair<string, string>("suggest.cfq", contextFilter));
+            }
+
+            var responseContent = await QuerySuggesterAsync(parameters, cancellationToken).ConfigureAwait(false);
+            return SuggestionReader.Read(responseContent).Take(count).ToList();
+        }
+
+        /// <inheritdoc />
+        public async Task BuildSuggesterAsync(string? dictionary = null, CancellationToken cancellationToken = default)
+        {
+            // On SolrCloud, Solr reports a build without any text as failed even though every shard built, because the shards send back no suggestions to merge.
+            var parameters = CreateSuggestParameters("build", dictionary);
+            parameters.Add(new KeyValuePair<string, string>("suggest.build", "true"));
+            await QuerySuggesterAsync(parameters, cancellationToken).ConfigureAwait(false);
         }
 
         private static QueryBuilder GetByIdQuery<TResult>(string id) where TResult : class
@@ -273,6 +314,44 @@ namespace SolrCore.Repository
             var parameters = query.BuildParameters(builder);
             var responseContent = await _solrConnection.QueryAsync(parameters, _options.CoreName, cancellationToken).ConfigureAwait(false);
             return _serializer.Deserialize<SolrResponse<TResult>>(responseContent) ?? new SolrResponse<TResult>();
+        }
+
+        // Solr's analyzers drop punctuation and most symbols, but keep emoji. With no word left, the suggester returns its top suggestions for any text.
+        private static bool HasWords(string text)
+        {
+            return text.EnumerateRunes().Any(character => Rune.IsLetterOrDigit(character) || Rune.GetUnicodeCategory(character) == UnicodeCategory.OtherSymbol);
+        }
+
+        private static List<KeyValuePair<string, string>> CreateSuggestParameters(string text, string? dictionary)
+        {
+            // The handler may leave suggest off in its defaults, and then Solr ignores the rest.
+            var parameters = new List<KeyValuePair<string, string>>
+            {
+                new KeyValuePair<string, string>("suggest", "true"),
+                new KeyValuePair<string, string>("suggest.q", text)
+            };
+            if (dictionary != null)
+            {
+                parameters.Add(new KeyValuePair<string, string>("suggest.dictionary", dictionary));
+            }
+
+            return parameters;
+        }
+
+        private async Task<string> QuerySuggesterAsync(IReadOnlyList<KeyValuePair<string, string>> parameters, CancellationToken cancellationToken)
+        {
+            try
+            {
+                return await _solrConnection.QueryAsync(parameters, _options.CoreName, SuggestHandler, cancellationToken).ConfigureAwait(false);
+            }
+            catch (SolrException exception) when (exception.StatusCode == HttpStatusCode.NotFound)
+            {
+                throw new SolrException(exception.StatusCode, exception.RequestPath, $"{exception.SolrMessage.TrimEnd('.')}. If the core exists, it has no /suggest handler. The Autocomplete section of SolrCore's README shows how to add one.");
+            }
+            catch (SolrException exception) when (exception.SolrMessage.Contains(SuggesterNotBuilt, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new SolrException(exception.StatusCode, exception.RequestPath, $"{exception.SolrMessage.TrimEnd('.')}. Build it with BuildSuggesterAsync after adding documents, or set buildOnStartup or buildOnCommit in its config.");
+            }
         }
 
         // Ids are read straight from the JSON, so a JSON context for Native AOT doesn't have to list a response type for them.

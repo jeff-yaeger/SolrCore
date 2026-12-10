@@ -4,6 +4,7 @@ namespace SolrCore.Models
     using System.Collections.Generic;
     using System.Diagnostics.CodeAnalysis;
     using System.Reflection;
+    using Autocompletion;
     using Facets;
     using Grouping;
     using SpellChecking;
@@ -42,6 +43,29 @@ namespace SolrCore.Models
         /// </summary>
         [SolrFieldName("spellcheck")]
         public SpellCheckResults SpellCheck { get; set; } = new SpellCheckResults();
+
+        /// <summary>
+        /// The documents collapsed into each kept one, by the collapsed field's value, when the search asked for them with a <see cref="QueryBuilder.Collapse"/>.
+        /// <see cref="GetCollapsed(string)"/> is easier to use.
+        /// </summary>
+        [SolrFieldName("expanded")]
+        public Dictionary<string, DocResponse<T>> Collapsed { get; set; } = new Dictionary<string, DocResponse<T>>();
+
+        /// <summary>The values that complete what the user typed, when the search asked for them with an <see cref="QueryBuilder.Autocomplete"/>.</summary>
+        [SolrFieldName("facet_counts")]
+        public CompletionResults Completions { get; set; } = new CompletionResults();
+
+        /// <summary>Finds the documents collapsed into the kept document with a value. Only kept documents that had others collapsed into them have any.</summary>
+        /// <param name="value">
+        /// The kept document's value, as Solr writes it: the text of a string, the digits of an int, like <c>product.Size.ToString(CultureInfo.InvariantCulture)</c>,
+        /// or a float with at least one decimal place, like "2.0" or "2.5". Null finds the documents without a value, when <see cref="QueryBuilder.CollapseMissing.KeepOne"/> kept one of them.
+        /// </param>
+        /// <returns>The collapsed documents and how many there are in all, or an empty result when nothing was collapsed into that value.</returns>
+        public DocResponse<T> GetCollapsed(string? value)
+        {
+            // Solr lists the documents without a value under an empty name.
+            return Collapsed.TryGetValue(value ?? string.Empty, out var collapsed) ? collapsed : new DocResponse<T>();
+        }
 
         /// <summary>Finds the groups for a field.</summary>
         /// <param name="fieldName">The property name, or the Solr field name.</param>

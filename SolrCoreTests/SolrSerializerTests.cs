@@ -1,6 +1,7 @@
 namespace SolrCoreTests
 {
     using System.Text.Json.Serialization;
+    using SolrCore.Autocompletion;
     using SolrCore.Facets;
     using SolrCore.Models;
     using SolrCore.Serializer;
@@ -227,6 +228,44 @@ namespace SolrCoreTests
                 Assert.That(emptySection.Suggestions, Is.Empty);
                 Assert.That(emptySection.Corrections, Is.Empty);
             });
+        }
+
+        // Solr 9.11's output for json.nl=arrarr and json.nl=arrmap, which a handler's defaults can set.
+        [TestCase(@"{""spellcheck"":{""suggestions"":[[""kettel"",{""numFound"":1,""startOffset"":10,""endOffset"":16,""suggestion"":[""kettle""]}]],""collations"":[[""collation"",{""collationQuery"":""marmalade kettle"",""hits"":2,""misspellingsAndCorrections"":[[""kettel"",""kettle""]]}]]}}")]
+        [TestCase(@"{""spellcheck"":{""suggestions"":[{""kettel"":{""numFound"":1,""startOffset"":10,""endOffset"":16,""suggestion"":[""kettle""]}}],""collations"":[{""collation"":{""collationQuery"":""marmalade kettle"",""hits"":2,""misspellingsAndCorrections"":[{""kettel"":""kettle""}]}}]}}")]
+        public void Deserialize_WithSpellCheckResultsInOtherListStyles_ReadsTheSameResults(string json)
+        {
+            var spellCheck = _serializer.Deserialize<SolrResponse<Item>>(json)!.SpellCheck;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(spellCheck.Corrections, Is.EqualTo(new[] { new SpellingCorrection("marmalade kettle", 2) }));
+                Assert.That(spellCheck.Suggestions.Single().Word, Is.EqualTo("kettel"));
+                Assert.That(spellCheck.Suggestions.Single().Alternatives, Is.EqualTo(new[] { "kettle" }));
+            });
+        }
+
+        [TestCase(@"{""facet_counts"":{""facet_fields"":{""solrcore_completions_start"":[""Bike Helmet"",2,""Bike Lock"",1],""solrcore_completions_words"":[""Red Bike"",1]}}}")]
+        [TestCase(@"{""facet_counts"":{""facet_fields"":{""solrcore_completions_start"":{""Bike Helmet"":2,""Bike Lock"":1},""solrcore_completions_words"":{""Red Bike"":1}}}}")]
+        [TestCase(@"{""facet_counts"":{""facet_fields"":{""solrcore_completions_start"":[[""Bike Helmet"",2],[""Bike Lock"",1]],""solrcore_completions_words"":[[""Red Bike"",1]]}}}")]
+        [TestCase(@"{""facet_counts"":{""facet_fields"":{""solrcore_completions_start"":[{""Bike Helmet"":2},{""Bike Lock"":1}],""solrcore_completions_words"":[{""Red Bike"":1}]}}}")]
+        [TestCase(@"{""facet_counts"":{""facet_fields"":{""solrcore_completions_start"":[""Bike Helmet"",2,""Bike Lock"",1,null,7],""solrcore_completions_words"":[""Red Bike"",1,null,7]}}}")]
+        public void Deserialize_WithCompletionsInEachListStyle_ReadsTheSameCompletions(string json)
+        {
+            var completions = _serializer.Deserialize<SolrResponse<Item>>(json)!.Completions;
+
+            Assert.That(completions, Is.EqualTo(new[] { new Completion("Bike Helmet", 2), new Completion("Bike Lock", 1), new Completion("Red Bike", 1) }));
+        }
+
+        [TestCase(@"{""facet_counts"":{}}")]
+        [TestCase(@"{""facet_counts"":{""facet_fields"":{""solrcore_completions_start"":[]}}}")]
+        [TestCase(@"{""facet_counts"":{""facet_fields"":{""solrcore_completions_start"":""unexpected""}}}")]
+        [TestCase(@"{""facet_counts"":{""facet_fields"":[]}}")]
+        public void Deserialize_WithCompletionsMissingOrEmpty_ReadsNone(string json)
+        {
+            var completions = _serializer.Deserialize<SolrResponse<Item>>(json)!.Completions;
+
+            Assert.That(completions, Is.Empty);
         }
 
         [Test]

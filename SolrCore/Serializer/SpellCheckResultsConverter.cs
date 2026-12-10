@@ -26,10 +26,10 @@ namespace SolrCore.Serializer
             using var document = JsonDocument.ParseValue(ref reader);
             var results = document.RootElement;
             var suggestions = results.TryGetProperty(SuggestionsProperty, out var suggestionList)
-                ? ReadNamedList(suggestionList).Where(entry => entry.Value.ValueKind == JsonValueKind.Object).Select(ReadSuggestion).ToArray()
+                ? SolrNamedList.Read(suggestionList).Where(entry => entry.Value.ValueKind == JsonValueKind.Object).Select(ReadSuggestion).ToArray()
                 : Array.Empty<SpellingSuggestion>();
             var corrections = results.TryGetProperty(CollationsProperty, out var collationList)
-                ? ReadNamedList(collationList).Where(entry => entry.Value.ValueKind == JsonValueKind.Object).Select(entry => ReadCorrection(entry.Value)).ToArray()
+                ? SolrNamedList.Read(collationList).Where(entry => entry.Value.ValueKind == JsonValueKind.Object).Select(entry => ReadCorrection(entry.Value)).ToArray()
                 : Array.Empty<SpellingCorrection>();
             return new SpellCheckResults(suggestions, corrections);
         }
@@ -67,20 +67,6 @@ namespace SolrCore.Serializer
 
             writer.WriteEndArray();
             writer.WriteEndObject();
-        }
-
-        // Solr writes these lists as [name, value, name, value], unless json.nl=map in the handler's settings turns them into objects.
-        private static IEnumerable<KeyValuePair<string, JsonElement>> ReadNamedList(JsonElement list)
-        {
-            if (list.ValueKind == JsonValueKind.Object)
-            {
-                return list.EnumerateObject().Select(property => new KeyValuePair<string, JsonElement>(property.Name, property.Value)).ToArray();
-            }
-
-            var items = list.EnumerateArray().ToArray();
-            return Enumerable.Range(0, items.Length / 2)
-                .Select(index => new KeyValuePair<string, JsonElement>(items[index * 2].GetString() ?? string.Empty, items[(index * 2) + 1]))
-                .ToArray();
         }
 
         private static SpellingSuggestion ReadSuggestion(KeyValuePair<string, JsonElement> entry)

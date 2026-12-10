@@ -15,6 +15,16 @@ Tested against Solr 9.11 and 10.1, standalone and SolrCloud.
 
 Changes:
 
+v11.6.0 -
+
+- Added collapsing: `.CollapseBy(item => item.ProductCode)` keeps the first result for each value, in the query's order, and `includeCollapsed: 5` returns the others through `response.GetCollapsed(value)`. QueryBuilder has Collapse.
+- Added AutocompleteAsync: `.AutocompleteAsync(item => item.Name, "bik")` returns the values of a property that start with the text, then values with a later word that does, counted over the query's matches. It needs no change to Solr. QueryBuilder has Autocomplete, read through `response.Completions`.
+- Added SuggestAsync and BuildSuggesterAsync to the repository, which ask Solr's suggester at a /suggest handler. It needs a one-time change to Solr's config, which the README shows.
+- Added a QueryAsync to ISolrConnection that takes a handler name, for the suggester. It and the new repository methods have default bodies, so connections and repositories of your own still build. A connection of your own sends only searches to select until it implements it.
+- Made CompletionResultsConverter public, so the source generator in an app can use it.
+- Fixed SolrException's message on Solr 10 SolrCloud. It only named the shard that failed, and now has the shard's own message after it, as on Solr 9.
+- Fixed reading spell check results when the /select handler's defaults set json.nl to arrarr or arrmap. It threw an exception, because SolrCore only read Solr's flat and map styles.
+
 v11.5.0 -
 
 - Added Native AOT and trimming support on .NET 9 or later. Call `.UseJsonContext(AppJsonContext.Default)` with a JSON context that lists `SolrResponse<Item>` for each document class. The README shows what else goes in it. Apps that don't call it keep using reflection as before.

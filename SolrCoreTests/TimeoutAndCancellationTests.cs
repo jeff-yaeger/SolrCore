@@ -5,6 +5,7 @@ namespace SolrCoreTests
     using Microsoft.Extensions.DependencyInjection;
     using Models;
     using SolrCore;
+    using SolrCore.Linq;
     using SolrCore.QueryBuilder;
     using SolrCore.Repository;
 
@@ -67,6 +68,47 @@ namespace SolrCoreTests
                 Assert.That(stopwatch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(5)));
                 Assert.That(_silentSolr.ConnectionCount, Is.EqualTo(1));
             });
+        }
+
+        [Test]
+        public async Task SuggestAsync_WhenCancelledWhileWaitingForSolr_StopsWaitingRightAway()
+        {
+            using var provider = CreateServices(TimeSpan.FromMinutes(5));
+            var items = provider.GetRequiredService<ISolrRepository<string, PlainItem>>();
+            using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+            var stopwatch = Stopwatch.StartNew();
+
+            await Assert.CatchAsync<OperationCanceledException>(() => items.SuggestAsync("bik", cancellationToken: cancellation.Token));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(stopwatch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(5)));
+                Assert.That(_silentSolr.ConnectionCount, Is.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task BuildSuggesterAsync_WhenSolrNeverAnswers_ThrowsATimeoutAfterTheConfiguredTimeout()
+        {
+            using var provider = CreateServices(TimeSpan.FromMilliseconds(300));
+            var items = provider.GetRequiredService<ISolrRepository<string, PlainItem>>();
+
+            var exception = await Assert.CatchAsync<TaskCanceledException>(() => items.BuildSuggesterAsync());
+
+            Assert.That(exception?.InnerException, Is.InstanceOf<TimeoutException>());
+        }
+
+        [Test]
+        public async Task AutocompleteAsync_WhenTokenIsAlreadyCancelled_NeverConnectsToSolr()
+        {
+            using var provider = CreateServices(TimeSpan.FromMinutes(5));
+            var items = provider.GetRequiredService<ISolrRepository<string, PlainItem>>();
+            using var cancellation = new CancellationTokenSource();
+            await cancellation.CancelAsync();
+
+            await Assert.CatchAsync<OperationCanceledException>(() => items.Query().AutocompleteAsync(item => item.Name, "bik", cancellationToken: cancellation.Token));
+
+            Assert.That(_silentSolr.ConnectionCount, Is.Zero);
         }
 
         [Test]

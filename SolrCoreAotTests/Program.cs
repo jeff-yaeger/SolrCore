@@ -1,10 +1,12 @@
 namespace SolrCoreAotTests
 {
+    using System.Net;
     using System.Runtime.CompilerServices;
     using System.Runtime.InteropServices;
     using System.Text.Json;
     using Microsoft.Extensions.DependencyInjection;
     using SolrCore;
+    using SolrCore.Autocompletion;
     using SolrCore.Linq;
     using SolrCore.Models;
     using SolrCore.Query;
@@ -53,8 +55,11 @@ namespace SolrCoreAotTests
         {
             var run = Guid.NewGuid().ToString("N");
             var created = new DateTime(2026, 6, 1, 12, 30, 0, DateTimeKind.Utc);
+
+            // On SolrCloud, Solr only collapses products on the same shard, and ids that start the same way go to the same shard.
             var bike = new AotProduct
             {
+                Id = $"{run}!{Guid.NewGuid()}",
                 Run = run,
                 Name = "Bike",
                 Description = "A light bike for the city",
@@ -67,6 +72,7 @@ namespace SolrCoreAotTests
             };
             var kettle = new AotProduct
             {
+                Id = $"{run}!{Guid.NewGuid()}",
                 Run = run,
                 Name = "Kettle",
                 Description = "A steel kettle",
@@ -123,6 +129,15 @@ namespace SolrCoreAotTests
             var names = await products.Where(product => product.Run == run).OrderBy(product => product.Price).Select(product => product.Name).ToListAsync();
             Expect(names.SequenceEqual(["Kettle", "Bike"]), "Select to return the names in price order");
 
+            var collapsed = await products.Where(product => product.Run == run).CollapseBy(product => product.Run, includeCollapsed: 1).OrderBy(product => product.Price).ToResponseAsync();
+            Expect(collapsed.Response.Docs.Single().Id == kettle.Id && collapsed.GetCollapsed(run).Docs.Single().Id == bike.Id, "a collapse to keep the cheapest product and return the other with it");
+
+            var completions = await products.Where(product => product.Run == run).AutocompleteAsync(product => product.Name, "bik");
+            Expect(completions.SequenceEqual([new Completion("Bike", 1)]), "autocomplete to complete the name");
+
+            var suggestException = await CatchSolrExceptionAsync(() => products.SuggestAsync("bik"));
+            Expect(suggestException?.StatusCode == HttpStatusCode.NotFound, "the suggester to be asked at the core's /suggest handler, which this core doesn't have");
+
             var readWithCursor = 0;
             await foreach (var _ in products.Where(product => product.Run == run).AsAsyncEnumerable(pageSize: 1))
             {
@@ -144,6 +159,19 @@ namespace SolrCoreAotTests
 
             await products.Where(product => product.Run == run).DeleteAsync();
             Expect(await products.Where(product => product.Run == run).CountAsync() == 0, "a delete by query to soft delete the rest");
+        }
+
+        private static async Task<SolrException?> CatchSolrExceptionAsync(Func<Task> action)
+        {
+            try
+            {
+                await action();
+                return null;
+            }
+            catch (SolrException exception)
+            {
+                return exception;
+            }
         }
 
         private static string OnOrOff(bool isOn)

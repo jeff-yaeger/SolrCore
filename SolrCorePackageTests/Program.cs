@@ -67,6 +67,12 @@ namespace SolrCorePackageTests
             var selectedPrice = await items.Where(item => item.Name == name).Select(item => item.Price).FirstOrDefaultAsync();
             Expect(selectedPrice == 12.5, "Select to return the price");
 
+            var collapsed = await items.Where(item => item.Name == name).CollapseBy(item => item.Name, includeCollapsed: 1).ToResponseAsync();
+            Expect(collapsed.Response.NumFound == 1 && collapsed.GetCollapsed(name).Docs.Count == 0, "a collapse to keep the only item");
+
+            var completions = await items.Where(item => item.Name == name).AutocompleteAsync(item => item.Name, "package TEST");
+            Expect(completions.Single().Text == name && completions.Single().Count == 1, "autocomplete to complete the name");
+
             var readWithCursor = 0;
             await foreach (var item in items.Where(item => item.Name == name).AsAsyncEnumerable())
             {
