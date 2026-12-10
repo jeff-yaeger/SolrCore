@@ -247,6 +247,75 @@ namespace SolrCoreTests
         }
 
         [Test]
+        public async Task GetAsync_WhenSolrCloudPutsTheShardsMessageInDetails_AddsItAfterTheShard()
+        {
+            // Solr 10.1 SolrCloud's answer to collapsing on a double field.
+            _primaryHandler.StatusCode = HttpStatusCode.BadRequest;
+            _primaryHandler.ResponseContent = """
+                {"responseHeader":{"zkConnected":true,"status":400,"QTime":15},
+                 "error":{"errorClass":"org.apache.solr.client.solrj.RemoteSolrException",
+                  "msg":"Error from server at http://172.29.0.3:8983/solr/items_shard1_replica_n2/select",
+                  "details":[{"remoteHost":"http://172.29.0.3:8983/solr/items_shard1_replica_n2/select",
+                   "remoteError":{"errorClass":"org.apache.solr.common.SolrException","msg":"Collapsing field should be of either String, Int or Float type","code":400}}],
+                  "code":400}}
+                """;
+            var repository = CreateRepository();
+
+            var exception = (await Assert.ThrowsAsync<SolrException>(() => repository.GetAsync(new QueryBuilder())))!;
+
+            Assert.That(exception.SolrMessage, Is.EqualTo("Error from server at http://172.29.0.3:8983/solr/items_shard1_replica_n2/select: Collapsing field should be of either String, Int or Float type"));
+        }
+
+        [Test]
+        public async Task GetAsync_WhenSeveralShardsFail_AddsEachDifferentMessageOnce()
+        {
+            _primaryHandler.StatusCode = HttpStatusCode.BadRequest;
+            _primaryHandler.ResponseContent = """
+                {"error":{"msg":"Error from server at shard1",
+                  "details":[
+                   {"remoteError":{"msg":"undefined field nope","code":400}},
+                   {"remoteError":{"msg":"undefined field nope","code":400}},
+                   {"remoteError":{"msg":"Error from server at replica2","details":[{"remoteError":{"msg":"can't parse","code":400}}],"code":400}},
+                   {"remoteHost":"shard4"},
+                   "not an object"],
+                  "code":400}}
+                """;
+            var repository = CreateRepository();
+
+            var exception = (await Assert.ThrowsAsync<SolrException>(() => repository.GetAsync(new QueryBuilder())))!;
+
+            Assert.That(exception.SolrMessage, Is.EqualTo("Error from server at shard1: undefined field nope; Error from server at replica2: can't parse"));
+        }
+
+        [Test]
+        public async Task GetAsync_WhenTheMessageAlreadyHasTheShardsMessage_DoesNotRepeatIt()
+        {
+            _primaryHandler.StatusCode = HttpStatusCode.InternalServerError;
+            _primaryHandler.ResponseContent = """
+                {"error":{"msg":"Error from server at shard1: suggester was not built",
+                  "details":[{"remoteError":{"msg":"suggester was not built","code":500}}],
+                  "code":500}}
+                """;
+            var repository = CreateRepository();
+
+            var exception = (await Assert.ThrowsAsync<SolrException>(() => repository.GetAsync(new QueryBuilder())))!;
+
+            Assert.That(exception.SolrMessage, Is.EqualTo("Error from server at shard1: suggester was not built"));
+        }
+
+        [Test]
+        public async Task GetAsync_WhenTheErrorMessageIsntText_ReadsTheResponseAsText()
+        {
+            _primaryHandler.StatusCode = HttpStatusCode.BadRequest;
+            _primaryHandler.ResponseContent = "{\"error\":{\"msg\":42}}";
+            var repository = CreateRepository();
+
+            var exception = (await Assert.ThrowsAsync<SolrException>(() => repository.GetAsync(new QueryBuilder())))!;
+
+            Assert.That(exception.SolrMessage, Is.EqualTo("{\"error\":{\"msg\":42}}"));
+        }
+
+        [Test]
         public async Task GetAsync_WhenAProxyReturnsAnHtmlErrorPage_ThrowsSolrExceptionWithTheReadableTitle()
         {
             _primaryHandler.StatusCode = HttpStatusCode.BadGateway;

@@ -17,6 +17,7 @@ namespace SolrCore.Connection
     public class SolrConnection : ISolrConnection
     {
         private const int MaximumErrorLength = 1000;
+        private const string SelectHandler = "select";
         private const string SpellCheckSection = "\"spellcheck\":";
         private const string SpellCheckTextParameter = "spellcheck.q";
         private static readonly Regex HtmlTitle = new Regex(@"<title>\s*(.*?)\s*</title>", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
@@ -72,10 +73,17 @@ namespace SolrCore.Connection
         /// <inheritdoc />
         public async Task<string> QueryAsync(IReadOnlyList<KeyValuePair<string, string>> parameters, string coreName, CancellationToken cancellationToken = default)
         {
+            return await QueryAsync(parameters, coreName, SelectHandler, cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        public async Task<string> QueryAsync(IReadOnlyList<KeyValuePair<string, string>> parameters, string coreName, string handlerName, CancellationToken cancellationToken = default)
+        {
             ArgumentNullException.ThrowIfNull(parameters);
             ArgumentException.ThrowIfNullOrEmpty(coreName);
+            ArgumentException.ThrowIfNullOrEmpty(handlerName);
 
-            var requestPath = $"solr/{coreName}/select";
+            var requestPath = $"solr/{coreName}/{handlerName}";
             if (_logger.IsEnabled(LogLevel.Debug))
             {
                 var readableParameters = string.Join("&", parameters.Select(parameter => $"{parameter.Key}={parameter.Value}"));
@@ -85,7 +93,7 @@ namespace SolrCore.Connection
             WarnAboutIgnoredParts(parameters);
 
             var client = GetClient();
-            using var activity = SolrActivities.Start("select", coreName, client.BaseAddress);
+            using var activity = SolrActivities.Start(handlerName, coreName, client.BaseAddress);
             try
             {
                 using var content = new FormUrlEncodedContent(parameters);
@@ -192,10 +200,9 @@ namespace SolrCore.Connection
             {
                 using var document = JsonDocument.Parse(responseContent);
                 if (document.RootElement.ValueKind == JsonValueKind.Object
-                    && document.RootElement.TryGetProperty("error", out var error)
-                    && error.TryGetProperty("msg", out var message))
+                    && document.RootElement.TryGetProperty("error", out var error))
                 {
-                    return message.GetString();
+                    return ReadJsonErrorMessage(error);
                 }
 
                 return null;
@@ -204,6 +211,32 @@ namespace SolrCore.Connection
             {
                 return null;
             }
+        }
+
+        // From Solr 10, SolrCloud's msg only names the shard that failed, and the shard's own message is in details. Solr 9 wrote both in msg.
+        private static string? ReadJsonErrorMessage(JsonElement error)
+        {
+            if (error.ValueKind != JsonValueKind.Object
+                || !error.TryGetProperty("msg", out var message)
+                || message.ValueKind != JsonValueKind.String)
+            {
+                return null;
+            }
+
+            var text = message.GetString() ?? string.Empty;
+            if (!error.TryGetProperty("details", out var details) || details.ValueKind != JsonValueKind.Array)
+            {
+                return text;
+            }
+
+            var shardMessages = details.EnumerateArray()
+                .Where(detail => detail.ValueKind == JsonValueKind.Object && detail.TryGetProperty("remoteError", out _))
+                .Select(detail => ReadJsonErrorMessage(detail.GetProperty("remoteError")))
+                .OfType<string>()
+                .Where(shardMessage => shardMessage.Length > 0 && !text.Contains(shardMessage, StringComparison.Ordinal))
+                .Distinct()
+                .ToList();
+            return shardMessages.Count == 0 ? text : $"{text}: {string.Join("; ", shardMessages)}";
         }
 
         private HttpClient GetClient()

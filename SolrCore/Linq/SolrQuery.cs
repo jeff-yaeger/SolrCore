@@ -7,6 +7,7 @@ namespace SolrCore.Linq
     using System.Runtime.CompilerServices;
     using System.Threading;
     using System.Threading.Tasks;
+    using Autocompletion;
     using Facets;
     using Highlighting;
     using Models;
@@ -28,6 +29,7 @@ namespace SolrCore.Linq
         private const string ScoreField = "score";
 
         private readonly ChildDocuments[] _children;
+        private readonly CollapseSettings? _collapse;
         private readonly Facet[] _facets;
         private readonly FQ[] _filters;
         private readonly HighlightField[] _highlights;
@@ -40,11 +42,11 @@ namespace SolrCore.Linq
         private readonly int? _start;
 
         internal SolrQuery(ISolrRepository<TKey, TEntity> repository)
-            : this(repository, Array.Empty<FQ>(), Array.Empty<Query>(), Array.Empty<SortField>(), Array.Empty<Facet>(), Array.Empty<HighlightField>(), Array.Empty<ChildDocuments>(), spellCheck: null, start: null, rows: null, ignoreDefaultQueries: false)
+            : this(repository, Array.Empty<FQ>(), Array.Empty<Query>(), Array.Empty<SortField>(), Array.Empty<Facet>(), Array.Empty<HighlightField>(), Array.Empty<ChildDocuments>(), spellCheck: null, collapse: null, start: null, rows: null, ignoreDefaultQueries: false)
         {
         }
 
-        private SolrQuery(ISolrRepository<TKey, TEntity> repository, FQ[] filters, Query[] searches, SortField[] sortFields, Facet[] facets, HighlightField[] highlights, ChildDocuments[] children, SpellCheck? spellCheck, int? start, int? rows, bool ignoreDefaultQueries)
+        private SolrQuery(ISolrRepository<TKey, TEntity> repository, FQ[] filters, Query[] searches, SortField[] sortFields, Facet[] facets, HighlightField[] highlights, ChildDocuments[] children, SpellCheck? spellCheck, CollapseSettings? collapse, int? start, int? rows, bool ignoreDefaultQueries)
         {
             ArgumentNullException.ThrowIfNull(repository);
             _repository = repository;
@@ -55,6 +57,7 @@ namespace SolrCore.Linq
             _highlights = highlights;
             _children = children;
             _spellCheck = spellCheck;
+            _collapse = collapse;
             _start = start;
             _rows = rows;
             _ignoreDefaultQueries = ignoreDefaultQueries;
@@ -343,6 +346,26 @@ namespace SolrCore.Linq
         }
 
         /// <summary>
+        /// Keeps one match for each value of a property, like one product for each model: the first one in the query's order, or the most relevant without a sort.
+        /// The kept matches are ordinary results, so Skip, Take, CountAsync, AsAsyncEnumerable, facets and highlighting work on them. Calling it again replaces the earlier call.
+        /// On SolrCloud, every document with the same value has to be on the same shard, or a value can be kept once on each shard.
+        /// </summary>
+        /// <typeparam name="TValue">The type of the property.</typeparam>
+        /// <param name="field">The property, like <c>item =&gt; item.ModelId</c>. Solr collapses on a property saved as a single string, int or float.</param>
+        /// <param name="missing">What to do with matches that have no value. By default each of them is kept.</param>
+        /// <param name="includeCollapsed">
+        /// How many of the collapsed matches to return for each kept one, in the same order. Read them with <c>GetCollapsed</c> on <see cref="ToResponseAsync"/>'s response.
+        /// </param>
+        /// <returns>A new query. This one isn't changed.</returns>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="includeCollapsed"/> is negative.</exception>
+        public SolrQuery<TKey, TEntity> CollapseBy<TValue>(Expression<Func<TEntity, TValue>> field, CollapseMissing missing = CollapseMissing.KeepEach, int includeCollapsed = 0)
+        {
+            ArgumentNullException.ThrowIfNull(field);
+            ArgumentOutOfRangeException.ThrowIfNegative(includeCollapsed);
+            return Copy(collapse: new CollapseSettings(FieldPath.GetFieldName(field), missing, includeCollapsed));
+        }
+
+        /// <summary>
         /// Groups the matches by a property's value. Skip and Take then count groups. On SolrCloud, the group count can be too high,
         /// unless every document with the same value is on the same shard.
         /// </summary>
@@ -350,9 +373,15 @@ namespace SolrCore.Linq
         /// <param name="field">The property, like <c>item =&gt; item.Price</c>.</param>
         /// <param name="perGroup">How many documents to return in each group.</param>
         /// <returns>A query that returns groups.</returns>
+        /// <exception cref="InvalidOperationException">The query has a CollapseBy, which Solr can't do in a grouped search.</exception>
         public SolrGroupQuery<TKey, TEntity> GroupBy<TValue>(Expression<Func<TEntity, TValue>> field, int perGroup = 1)
         {
             ArgumentNullException.ThrowIfNull(field);
+            if (_collapse.HasValue)
+            {
+                throw new InvalidOperationException("GroupBy can't be used after CollapseBy, because Solr rejects a search that both collapses and groups. Use one or the other.");
+            }
+
             return new SolrGroupQuery<TKey, TEntity>(this, FieldPath.GetFieldName(field), perGroup);
         }
 
@@ -377,6 +406,11 @@ namespace SolrCore.Linq
             if (_start.HasValue || _rows.HasValue)
             {
                 throw new InvalidOperationException("Skip and Take can't be used with DeleteAsync, because Solr deletes every match. Narrow the matches with Where instead.");
+            }
+
+            if (_collapse.HasValue)
+            {
+                throw new InvalidOperationException("CollapseBy can't be used with DeleteAsync, because Solr deletes every match, not only the kept ones. Narrow the matches with Where instead.");
             }
 
             var clauses = _searches.Concat(_filters.SelectMany(filter => filter.FilterQueries)).ToArray();
@@ -426,6 +460,11 @@ namespace SolrCore.Linq
             if (_spellCheck != null)
             {
                 parameters.Add(_spellCheck);
+            }
+
+            if (_collapse is { } collapse)
+            {
+                parameters.Add(new Collapse(collapse.FieldName, _sortFields, collapse.Missing, collapse.IncludeCollapsed));
             }
 
             parameters.AddRange(extraParameters);
@@ -495,6 +534,44 @@ namespace SolrCore.Linq
             return AsAsyncEnumerable(pageSize, Array.Empty<IQuery>(), cancellationToken);
         }
 
+        /// <summary>
+        /// Finds values of a property that complete what the user typed, for a search box's dropdown, like "Bike Helmet" for "bik". Only values of the query's matches
+        /// come back, so Where, Search, CollapseBy and default queries like soft deletes apply. Values that start with the text come first, then values where a later
+        /// word starts with it, each most common first, ignoring case. It needs no change to Solr's config.
+        /// </summary>
+        /// <typeparam name="TValue">The type of the property.</typeparam>
+        /// <param name="field">
+        /// A string property, like <c>item =&gt; item.Name</c>, or a list of strings. With Solr's stock schema, a text property returns nothing,
+        /// because Solr can't count its words, and number and date properties throw a <see cref="SolrException"/>.
+        /// </param>
+        /// <param name="text">What the user typed so far. Spaces before it are ignored, and empty text returns nothing without asking Solr.</param>
+        /// <param name="count">The most values to return.</param>
+        /// <param name="anyWord">False returns only values that start with the text.</param>
+        /// <param name="cancellationToken">Cancels the search.</param>
+        /// <returns>The values, each with how many matches have it.</returns>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> isn't positive.</exception>
+        /// <exception cref="SolrException">Solr rejected the search.</exception>
+        public async Task<List<Completion>> AutocompleteAsync<TValue>(Expression<Func<TEntity, TValue>> field, string text, int count = 10, bool anyWord = true, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(field);
+            var autocomplete = new Autocomplete(FieldPath.GetFieldName(field), text, count, anyWord);
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return new List<Completion>();
+            }
+
+            var parameters = GetSearchAndFilters();
+            parameters.Add(new Rows(0));
+            if (_collapse is { } collapse)
+            {
+                parameters.Add(new Collapse(collapse.FieldName, _sortFields, collapse.Missing, includeCollapsed: 0));
+            }
+
+            parameters.Add(autocomplete);
+            var response = await GetAsync(new QueryBuilder(parameters.ToArray()), cancellationToken).ConfigureAwait(false);
+            return response.Completions.Take(count).ToList();
+        }
+
         /// <summary>Returns something made from each document rather than the document. Solr is only asked for the properties the selector uses, when SolrCore can tell which they are.</summary>
         /// <typeparam name="TResult">What the selector makes.</typeparam>
         /// <param name="selector">Makes the result from a document, like <c>item =&gt; new { item.Id, item.Name }</c>.</param>
@@ -544,6 +621,12 @@ namespace SolrCore.Linq
                 parameters.Add(sort);
                 parameters.Add(new Rows(rows));
                 parameters.Add(new CursorMark(cursorMark));
+                if (_collapse is { } collapse)
+                {
+                    // The collapsed documents can't be read through AsAsyncEnumerable, so Solr isn't asked for them.
+                    parameters.Add(new Collapse(collapse.FieldName, _sortFields, collapse.Missing, includeCollapsed: 0));
+                }
+
                 parameters.AddRange(extraParameters);
                 parameters.AddRange(GetChildParameters(extraParameters));
 
@@ -615,7 +698,7 @@ namespace SolrCore.Linq
             return new FL(transformers.Prepend(new Fields(fieldNames)).ToArray());
         }
 
-        private SolrQuery<TKey, TEntity> Copy(FQ[]? filters = null, Query[]? searches = null, SortField[]? sortFields = null, Facet[]? facets = null, HighlightField[]? highlights = null, ChildDocuments[]? children = null, SpellCheck? spellCheck = null, int? start = null, int? rows = null, bool? ignoreDefaultQueries = null)
+        private SolrQuery<TKey, TEntity> Copy(FQ[]? filters = null, Query[]? searches = null, SortField[]? sortFields = null, Facet[]? facets = null, HighlightField[]? highlights = null, ChildDocuments[]? children = null, SpellCheck? spellCheck = null, CollapseSettings? collapse = null, int? start = null, int? rows = null, bool? ignoreDefaultQueries = null)
         {
             return new SolrQuery<TKey, TEntity>(
                 _repository,
@@ -626,6 +709,7 @@ namespace SolrCore.Linq
                 highlights ?? _highlights,
                 children ?? _children,
                 spellCheck ?? _spellCheck,
+                collapse ?? _collapse,
                 start ?? _start,
                 rows ?? _rows,
                 ignoreDefaultQueries ?? _ignoreDefaultQueries);

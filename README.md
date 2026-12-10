@@ -308,6 +308,47 @@ foreach (var brand in brands)
   - The groups themselves are complete on SolrCloud. Each group has the right documents and NumFound, wherever its documents are.
 - With QueryBuilder, add `new Group(nameof(Item.Brand), limit: 3)` and read `response.GetGroups(nameof(Item.Brand))`.
 
+### Collapsing
+
+Collapsing keeps one result for each value of a field, like one result per product when each size is its own document. The results are still a plain list, so Skip, Take, CountAsync, facets and AsAsyncEnumerable work as usual. Grouping returns groups instead.
+
+```csharp
+var items = await _items
+    .Where(item => item.Price <= 500)
+    .CollapseBy(item => item.ProductCode)
+    .OrderBy(item => item.Price)
+    .Take(20)
+    .ToListAsync();
+```
+
+- The kept document is the first one in the query's order, here the cheapest of each ProductCode. Without OrderBy, it's the most relevant. Ties go to the lowest id, so the same document is kept each time.
+- Documents without a value are each kept, as if each had a value of its own. Pass `CollapseMissing.KeepOne` to keep one of them, or `CollapseMissing.LeaveOut` to leave them out, which is what Solr does on its own.
+- CountAsync, Skip and Take, facets and AutocompleteAsync only count the kept documents.
+- Collapse by a string, int or float property with one value. Solr throws a SolrException for other types, like long, double, bool, date or text, and for lists.
+- DeleteAsync throws an InvalidOperationException after CollapseBy, because Solr would delete every match, not only the kept ones. GroupBy throws one too, because Solr rejects a search that both collapses and groups.
+
+To get the collapsed documents too, pass includeCollapsed:
+
+```csharp
+var response = await _items
+    .CollapseBy(item => item.ProductCode, includeCollapsed: 5)
+    .OrderBy(item => item.Price)
+    .ToResponseAsync();
+
+foreach (var item in response.Response.Docs)
+{
+    var otherSizes = response.GetCollapsed(item.ProductCode);
+
+    // otherSizes.NumFound is how many were collapsed into item, and otherSizes.Docs holds up to 5 of them, in the same order.
+}
+```
+
+- GetCollapsed takes the value as Solr writes it. For an int, pass `item.Size.ToString(CultureInfo.InvariantCulture)`. Solr writes a whole float with a decimal place, like "2.0".
+- With KeepOne, `GetCollapsed(null)` returns the documents without a value that weren't kept.
+- AsAsyncEnumerable collapses, but doesn't return the collapsed documents.
+- **On SolrCloud, Solr only collapses documents on the same shard.** A value on two shards is kept once on each. Start the id with the value and a `!`, like `B-100!` followed by a Guid, so documents with the same value go to the same shard.
+- With QueryBuilder, add `new Collapse(nameof(Item.ProductCode), new[] { new Sort(nameof(Item.Price)) }, includeCollapsed: 5)`. The sorts in Collapse pick the kept document, so add the same Sort to the QueryBuilder to sort the results that way too.
+
 ### Vector search
 
 Vector search finds the documents whose embeddings are closest to yours, for "more like this" or searching by meaning. Your app creates the embeddings, for example with an embedding model, and SolrCore stores and searches them.
@@ -446,6 +487,89 @@ curl http://localhost:8983/solr/items/config -H "Content-Type: application/json"
 - To check words from several fields, copy them into one text field with the schema API's add-copy-field, and set field to that.
 - If your configset has no spellcheck component, use add-searchcomponent instead of update-searchcomponent.
 - Without the setup, Solr leaves spell checking out of its response without an error. SpellCheck is then empty, and SolrCore logs a warning.
+
+### Autocomplete
+
+SolrCore has two ways to fill a search box's dropdown as the user types. AutocompleteAsync completes from the values of a property, through a normal search. SuggestAsync asks Solr's suggester, which needs some setup.
+
+```csharp
+var completions = await _items
+    .Where(item => item.Category == "Bikes")
+    .AutocompleteAsync(item => item.Name, text, count: 8);
+
+// For "bik": "Bike Helmet", "Bike Lock", "Mountain Bike". completions[0].Count is how many items are named "Bike Helmet".
+```
+
+- Values that start with the text come first, then values with a later word that starts with it. Each part lists the most common values first. Pass `anyWord: false` to only get values that start with the text.
+- A word starts after anything that isn't a letter or a digit, like a space, a hyphen or a bracket. "bik" finds "E-Bike Charger" but not "Motorbike".
+- Case is ignored, in any language. The text is matched as plain characters, so a `.`, `*` or `(` in it has no special meaning. Spaces before it are ignored.
+- Only the search's matches count, so Where, Search, CollapseBy and soft deletes apply.
+- Use a string property, or a list of strings, which completes each value in the list. With Solr's stock schema, a text property returns nothing, because Solr can't count its words. A number or date property throws a SolrException.
+- Empty text returns an empty list without asking Solr.
+- Solr checks each different value of the property among the matches, so it gets slower as the number of different values grows. For a field with millions of them, use the suggester.
+- With QueryBuilder, add `new Autocomplete(nameof(Item.Name), text, count: 8)` and read `response.Completions`. Each of the two parts has up to count values.
+
+**Solr's suggester.** SuggestAsync matches the words of the text anywhere in the value, ranks by a weight field like popularity, and can return a value like the id with each suggestion. It reads every document in the core, so Where filters don't apply to it.
+
+```csharp
+var suggestions = await _items.SuggestAsync(text, count: 8, contextFilter: "true");
+
+// For "bik": "Mountain Bike", "Bike Helmet". suggestions[0].Weight is its popularity, and Payload is its id.
+```
+
+- Every word of the text has to be in the value, and the last one can be the start of a word. "helmet bi" finds "Bike Helmet". Highest weight comes first.
+- The text is read as words. Symbols around them are ignored, and AND, OR or a colon have no special meaning. Text without a letter, digit or emoji returns an empty list without asking Solr, because the suggester would return its top suggestions for it.
+- Solr returns a suggestion for each document. SolrCore returns suggestions with the same text and payload once, and asks Solr for more so the list still fills up. With the id as the payload, products with the same name each come back.
+- The suggester doesn't see new or changed documents until it's built again. Call `BuildSuggesterAsync()` after writes or on a timer. It reads the whole core on every shard, so it can take a while on a large core.
+- Asking before the first build throws a SolrException that says to call BuildSuggesterAsync. A core without the /suggest handler throws one with status 404.
+- Soft-deleted documents are suggested too, unless the suggester's context field holds the soft delete field and you pass `contextFilter: "true"`. The setup below does that.
+- The text comes back as it was saved, not escaped for HTML.
+- To ask a suggester other than the one named default, pass its name: `SuggestAsync(text, dictionary: "brands")` and `BuildSuggesterAsync("brands")`.
+
+**Setting up Solr.** Add a /suggest handler with one request to Solr's config API. Set field to the property to suggest, weightField to a number like popularity, and payloadField to what you want back with each suggestion:
+
+```bash
+curl http://localhost:8983/solr/items/config -H "Content-Type: application/json" -d '{
+  "add-searchcomponent": {
+    "name": "suggest",
+    "class": "solr.SuggestComponent",
+    "suggester": {
+      "name": "default",
+      "lookupImpl": "AnalyzingInfixLookupFactory",
+      "dictionaryImpl": "DocumentDictionaryFactory",
+      "field": "name_s",
+      "weightField": "popularity_i",
+      "payloadField": "id",
+      "contextField": "active_s",
+      "suggestAnalyzerFieldType": "text_general",
+      "highlight": "false",
+      "buildOnCommit": "false",
+      "buildOnStartup": "false"
+    }
+  },
+  "add-requesthandler": {
+    "name": "/suggest",
+    "class": "solr.SearchHandler",
+    "startup": "lazy",
+    "defaults": { "suggest": "true", "suggest.count": 10 },
+    "components": ["suggest"]
+  }
+}'
+```
+
+The context field has to be a string field, so copy the soft delete field into one with the schema API:
+
+```bash
+curl http://localhost:8983/solr/items/schema -H "Content-Type: application/json" -d '{
+  "add-copy-field": { "source": "active_b", "dest": "active_s" }
+}'
+```
+
+- Write the documents again after adding the copy field, so they have active_s, then call BuildSuggesterAsync.
+- Settings values have to be text, like `"false"`. Solr rejects true and false without quotes.
+- On SolrCloud, send both to the collection. They change the collection's configset, so other collections that share it get them too.
+- buildOnCommit `"true"` builds the suggester on every commit, which saves calling BuildSuggesterAsync but slows down commits on a large core.
+- SolrCore asks the /suggest handler rather than /select, because on SolrCloud the suggest component in /select returns each suggestion once for every shard.
 
 ### How many results come back
 
@@ -868,7 +992,7 @@ Things to know:
 - In Native AOT, .NET interprets the lambda you pass to Select rather than compiling it, which is slower.
 - .NET 8 isn't supported, because its source generator doesn't pass SolrFieldName on to SolrCore. UseJsonContext isn't there on .NET 8.
 
-SolrCore's tests publish a sample app with Native AOT on .NET 9, 10 and 11 for Linux and run it against Solr in Docker. The serializer, repository and LINQ unit tests also run a second time through a JSON context, and so do the integration tests for spell checking, every saved type, atomic updates, nested documents, vector search and More Like This, against Solr 9 and 10, standalone and SolrCloud.
+SolrCore's tests publish a sample app with Native AOT on .NET 9, 10 and 11 for Linux and run it against Solr in Docker. The serializer, repository and LINQ unit tests also run a second time through a JSON context, and so do the integration tests for spell checking, collapsing, autocomplete, the suggester, every saved type, atomic updates, nested documents, vector search and More Like This, against Solr 9 and 10, standalone and SolrCloud.
 
 ## What's supported
 
@@ -879,7 +1003,9 @@ Supported now:
 - Facets, including keeping the other choices visible
 - Highlighting
 - Spell checking
+- Autocomplete, from search results or from Solr's suggester
 - Grouping
+- Collapsing
 - Vector search
 - More like this
 - Going through every result with cursor paging

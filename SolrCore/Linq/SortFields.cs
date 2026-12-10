@@ -30,6 +30,11 @@ namespace SolrCore.Linq
             return $"{_parameterName}={string.Join(",", clauses)}";
         }
 
+        public static string RenderClauses(IEnumerable<SortField> fields)
+        {
+            return string.Join(",", fields.SelectMany(Clauses));
+        }
+
         // Solr sorts a missing number as 0 and a missing string last, but C# puts null first, so sort on whether the field exists before its value.
         private static IEnumerable<string> Clauses(SortField field)
         {

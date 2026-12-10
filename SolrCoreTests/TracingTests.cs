@@ -71,6 +71,23 @@ namespace SolrCoreTests
         }
 
         [Test]
+        public async Task SuggestAsync_WhenTraced_RecordsASuggestSpanWithoutTheText()
+        {
+            using var provider = CreateServices();
+            _handler.ResponseContent = "{\"suggest\":{}}";
+
+            await provider.GetRequiredService<ISolrRepository<string, PlainItem>>().SuggestAsync("private text");
+
+            var activity = _activities.Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(activity.DisplayName, Is.EqualTo("suggest traced_items"));
+                Assert.That(activity.GetTagItem("db.operation.name"), Is.EqualTo("suggest"));
+                Assert.That(string.Join("|", activity.TagObjects.Select(tag => tag.Value)), Does.Not.Contain("private text"));
+            });
+        }
+
+        [Test]
         public async Task AddAsync_WhenTraced_RecordsAnUpdateSpanWithoutTheDocument()
         {
             using var provider = CreateServices();

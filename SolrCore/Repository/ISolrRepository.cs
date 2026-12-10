@@ -5,6 +5,7 @@ namespace SolrCore.Repository
     using System.Diagnostics.CodeAnalysis;
     using System.Threading;
     using System.Threading.Tasks;
+    using Autocompletion;
     using Models;
     using QueryBuilder;
 
@@ -135,5 +136,42 @@ namespace SolrCore.Repository
         /// <returns>A response holding the document, or no documents when none has this id.</returns>
         /// <exception cref="SolrException">Solr rejected the request.</exception>
         Task<SolrResponse<TResult>> GetByIdAsync<TResult>(string id, bool ignoreDefaultQueries = false, CancellationToken cancellationToken = default) where TResult : class;
+
+        /// <summary>
+        /// Asks Solr's suggester what the user may be typing, like "Mountain Bike" for "bik". It needs a /suggest handler in Solr's config and a built suggester, as the README shows.
+        /// The suggester reads every document in the core, so the type's default queries don't apply: it can suggest soft-deleted documents unless a context filter leaves them out.
+        /// To complete from the matches of a search instead, use <c>AutocompleteAsync</c>.
+        /// </summary>
+        /// <param name="text">
+        /// What the user typed so far. Text without a letter, digit or emoji returns nothing without asking Solr, which would return its top suggestions for it.
+        /// </param>
+        /// <param name="count">The most suggestions to return. Suggestions with the same text and payload are returned once.</param>
+        /// <param name="dictionary">The name of the suggester to ask, when the config has more than one. Leave it out to ask the handler's default.</param>
+        /// <param name="contextFilter">A query on the suggester's context field, like <c>true</c>, to only suggest documents with that context. Empty means no filter.</param>
+        /// <param name="cancellationToken">Cancels the request.</param>
+        /// <returns>The suggestions, highest weight first.</returns>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> isn't positive.</exception>
+        /// <exception cref="SolrException">Solr rejected the request, for example because the core has no /suggest handler or the suggester isn't built.</exception>
+        /// <exception cref="NotSupportedException">The repository doesn't implement this method.</exception>
+        Task<List<Suggestion>> SuggestAsync(string text, int count = 10, string? dictionary = null, string? contextFilter = null, CancellationToken cancellationToken = default)
+        {
+            // It came in 11.6.0 with a body, so repositories written for earlier versions still build.
+            throw new NotSupportedException($"{GetType().Name} doesn't ask Solr's suggester. Implement SuggestAsync to use it.");
+        }
+
+        /// <summary>
+        /// Builds Solr's suggester from the documents in the core, on every shard. Call it after adding or deleting documents, unless the suggester's config builds it on each commit.
+        /// It reads the whole core, so on a large core it can take a while.
+        /// </summary>
+        /// <param name="dictionary">The name of the suggester to build. Leave it out to build the handler's default.</param>
+        /// <param name="cancellationToken">Cancels the request.</param>
+        /// <returns>A task that completes when Solr has built it.</returns>
+        /// <exception cref="SolrException">Solr rejected the request, for example because the core has no /suggest handler.</exception>
+        /// <exception cref="NotSupportedException">The repository doesn't implement this method.</exception>
+        Task BuildSuggesterAsync(string? dictionary = null, CancellationToken cancellationToken = default)
+        {
+            // It came in 11.6.0 with a body, so repositories written for earlier versions still build.
+            throw new NotSupportedException($"{GetType().Name} doesn't build Solr's suggester. Implement BuildSuggesterAsync to use it.");
+        }
     }
 }
