@@ -15,6 +15,11 @@ Tested against Solr 9.11 and 10.1, standalone and SolrCloud.
 
 Changes:
 
+v11.6.1 -
+
+- Fixed SolrCommit.Within with a delay of zero or under a millisecond. It sent commitWithin=0, which Solr ignores, so the write only became searchable when the core's own autocommit ran. It now sends 1 ms, and other delays are rounded up to whole milliseconds instead of down.
+- Changed SolrCommit.Within to throw an ArgumentOutOfRangeException for a delay over about 24.8 days. Solr rejected those with a 400 on every write.
+
 v11.6.0 -
 
 - Added collapsing: `.CollapseBy(item => item.ProductCode)` keeps the first result for each value, in the query's order, and `includeCollapsed: 5` returns the others through `response.GetCollapsed(value)`. QueryBuilder has Collapse.
