@@ -1053,3 +1053,9 @@ The changelog is in [SolrCore/README.md](SolrCore/README.md).
 - Building for .NET 11 needs the .NET 11 SDK. Without it, set LibraryTargetFrameworks to `net8.0;net9.0;net10.0`.
 - Code style rules are in .editorconfig, so your editor and the build both follow them.
 - The SolrCoreWeb project is a small sample app that uses the test and other_test cores from the Docker setup.
+
+## The private jet fund
+
+SolrCore is free and MIT licensed. If it saved you a headache, you can chip in toward the developer's private jet on [Ko-fi](https://ko-fi.com/jeffyaeger).
+
+![Private jet fund](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fultimatehardcoder.github.io%2Fjet-fund.json&query=%24.raised&prefix=%24&suffix=%20of%20%2475%2C000%2C000&label=private%20jet%20fund)
